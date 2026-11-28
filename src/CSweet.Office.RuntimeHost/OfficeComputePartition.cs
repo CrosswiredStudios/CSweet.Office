@@ -131,7 +131,8 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
         finally { verification.Release(); }
     }
 
-    public async Task<ComputeExchangeResult> ExchangeAsync(ComputeExchange request, CancellationToken token)
+    public async Task<ComputeExchangeResult> ExchangeAsync(ComputeExchange request, CancellationToken token,
+        Func<ComputeArchivePartRequest, CancellationToken, Task<ComputeArchivePartReply>>? relayArchivePart = null)
     {
         var response = new ComputeExchangeResult();
         if (await OpenAsync(token) is not { } local) return response;
@@ -144,6 +145,8 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                         ImageDigest = local.Template.ImageDigest, MaximumEnvironments = policy.MaximumEnvironments,
                         CpuCount = policy.CpuCount, MemoryMib = policy.MemoryMiB, DiskMib = policy.DiskMiB };
                     offer.Features.Add(local.Template.Features.Order(StringComparer.Ordinal));
+                    if (request.ArchiveTransport && local.Template.Features.Contains(ComputeBrowserTest.Feature))
+                        offer.Features.Add([ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature]);
                     response.CapacityOffer = offer.ToByteString();
                 }
                 // Pagination also progresses past expired evidence waiting for a fresh observation.
@@ -165,7 +168,7 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                     spec.Resources.GpuCount != 0 || !cleanup && (spec.TemplateId != local.Template.Id || !await CanProvisionAsync(token)))
                     throw new UnauthorizedAccessException("Compute dispatch exceeds the Office installation policy.");
                 await local.Journal.RunPhysicalAsync(verified, (decision, known, ct) =>
-                    ApplyAsync(local, verified, decision, known, ct), token);
+                    ApplyAsync(local, verified, decision, known, relayArchivePart, ct), token);
                 break;
             case ComputeExchange.OperationOneofCase.SignedReceipt when request.SignedReceipt.Length is > 0 and <= 2048:
             case ComputeExchange.OperationOneofCase.MaintenanceReceipt when request.MaintenanceReceipt.Length is > 0 and <= 2048:
@@ -191,7 +194,9 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
     }
 
     private async Task<ComputePhysicalOutcome<bool>> ApplyAsync(State local, VerifiedComputeDispatch dispatch,
-        ComputeJournalDecision decision, string? known, CancellationToken token)
+        ComputeJournalDecision decision, string? known,
+        Func<ComputeArchivePartRequest, CancellationToken, Task<ComputeArchivePartReply>>? relayArchivePart,
+        CancellationToken token)
     {
         var claim = dispatch.Authorization;
         var id = claim.EnvironmentId;
@@ -241,8 +246,12 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
         if (claim.Action == InfrastructureActions.Execute)
         {
             ComputeWorkloadResult output;
-            if (!execute) output = new(ErrorCode: "outcome-unknown");
+            if (!execute && dispatch.Workload?.BuildArchive is null) output = new(ErrorCode: "outcome-unknown");
             else if (!running) output = new(ErrorCode: "guest-unavailable");
+            else if (relayArchivePart is not null && dispatch.Workload is { } archiveWork &&
+                (archiveWork.BuildArchive is not null || archiveWork.EvidenceArchive is not null))
+                output = await ExecuteArchiveAsync(archiveWork, relayArchivePart,
+                    (command, ct) => ComputeGuestCommandClient.ExecuteAsync(Connect, command, "linux", ct), token);
             else if (dispatch.Workload is { Command: { } command, NodeDependencies: null })
                 output = new(Command: await RunCommandAsync(command, token));
             else if (dispatch.Workload?.BrowserTest is { } test)
@@ -260,6 +269,36 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
         var ready = running && await ComputeGuestReadiness.ProbeAsync(Connect, "linux", Architecture, token);
         return new(true, handle.ProviderInstanceId, new(ready ? ComputeLifecycleState.Ready :
             running ? ComputeLifecycleState.Bootstrapping : ComputeLifecycleState.Failed));
+    }
+
+    internal static async Task<ComputeWorkloadResult> ExecuteArchiveAsync(ComputeWorkload workload,
+        Func<ComputeArchivePartRequest, CancellationToken, Task<ComputeArchivePartReply>> relay,
+        Func<ComputeGuestCommand, CancellationToken, Task<ComputeGuestWireResult>> run, CancellationToken token)
+    {
+        try
+        {
+            if (workload.BuildArchive is { } build)
+                return new(BuildArchive: await ComputeBuildArchiveTransfer.ExecuteAsync(build, async (offset, ct) =>
+                {
+                    var part = await relay(new() { Offset = offset }, ct);
+                    if (!part.Accepted || part.Offset != offset) throw new IOException("Office could not read the requested build part.");
+                    return part.Build.ToByteArray();
+                }, run, token));
+            if (workload.EvidenceArchive is { } evidence)
+                return new(Artifact: await ComputeEvidenceArchiveTransfer.ExecuteAsync(evidence, run, async (offset, bytes, ct) =>
+                {
+                    var receipt = await relay(new() { Offset = offset, Evidence = ByteString.CopyFrom(bytes) }, ct);
+                    if (!receipt.Accepted || receipt.Offset != offset) throw new IOException("Office could not stage the requested evidence part.");
+                    return true;
+                }, token));
+            return new(ErrorCode: "workload-unsupported");
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or
+            System.Net.Sockets.SocketException or JsonException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(ErrorCode: "outcome-unknown");
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

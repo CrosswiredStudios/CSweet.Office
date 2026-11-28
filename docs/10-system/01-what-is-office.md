@@ -36,6 +36,18 @@ always fails closed — there is no process-level or shared-kernel-container fal
 
 The full treatment is in [20-security/](../20-security/README.md).
 
+## Browser QA archive transfer
+
+Office 0.19.3 advertises build archive import and evidence archive export when
+its certified Linux image supports browser testing. RuntimeHost requests archive
+parts over authenticated local RPC. The Office node exchanges those parts with
+Headquarters over HTTPS using the Office identity and the current dispatch.
+RuntimeHost verifies the build before staging it in the guest and verifies the
+evidence before completing export. Chromium runs inside the compute VM.
+
+Verified 2026-11-28. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs) and
+[OfficeWorker](../../src/CSweet.Office.Node/OfficeWorker.Compute.cs).
+
 ## Reassigning Windows workspace compute
 
 Windows Office 0.19.2 can accept a machine-bound reassignment during authenticated

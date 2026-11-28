@@ -334,7 +334,7 @@ public sealed partial class OfficeWorker(
         using var relayLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Volatile.Write(ref computeInventory, null);
         Volatile.Write(ref lastSentComputeOperation, "");
-        var relay = certificates is null ? Task.CompletedTask : RelayComputeAsync(relayLifetime.Token);
+        var relay = certificates is null ? Task.CompletedTask : RelayComputeAsync(state, certificates, relayLifetime.Token);
         try
         {
             while (!cancellationToken.IsCancellationRequested)

@@ -27,10 +27,7 @@ public sealed partial class RuntimeHostRequestDispatcher(
         switch (request.BodyCase)
         {
             case P.RuntimeHostEnvelope.BodyOneofCase.ComputeExchange:
-                var exchange = Base(request);
-                exchange.ComputeExchangeResult = compute is null ? new() :
-                    await compute.ExchangeAsync(request.ComputeExchange, cancellationToken);
-                yield return exchange;
+                yield return await ExchangeComputeAsync(request, cancellationToken);
                 break;
             case P.RuntimeHostEnvelope.BodyOneofCase.PinHeadquartersTrustRequest:
                 yield return PinTrust(request);
@@ -74,6 +71,15 @@ public sealed partial class RuntimeHostRequestDispatcher(
                 });
                 break;
         }
+    }
+
+    internal async Task<P.RuntimeHostEnvelope> ExchangeComputeAsync(P.RuntimeHostEnvelope request, CancellationToken token,
+        Func<P.ComputeArchivePartRequest, CancellationToken, Task<P.ComputeArchivePartReply>>? relayArchivePart = null)
+    {
+        var response = Base(request);
+        response.ComputeExchangeResult = compute is null ? new() :
+            await compute.ExchangeAsync(request.ComputeExchange, token, relayArchivePart);
+        return response;
     }
 
     private P.RuntimeHostEnvelope PinTrust(P.RuntimeHostEnvelope request)

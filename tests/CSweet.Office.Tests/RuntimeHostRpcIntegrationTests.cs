@@ -10,11 +10,83 @@ using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CSweet.Office.Contracts.Security;
+using Google.Protobuf;
 
 namespace CSweet.Office.Tests;
 
 public sealed partial class RuntimeHostRpcIntegrationTests
 {
+    [Fact]
+    public async Task ComputeArchiveTransfersBuildAndEvidenceThroughAuthenticatedRuntimeHost()
+    {
+        var descriptor = Descriptor();
+        var endpoint = new RuntimeHostEndpointOptions
+        {
+            NamedPipeName = $"csweet-runtime-test-{Guid.NewGuid():N}",
+            UnixSocketPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.sock"),
+            ConnectTimeoutSeconds = 5
+        };
+        if (OperatingSystem.IsWindows())
+            endpoint.AllowedClientSid = WindowsIdentity.GetCurrent().User?.Value;
+        var key = new RuntimeHostAuthenticationOptions
+        {
+            KeyId = "test",
+            SharedKeyBase64 = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        };
+        var gate = NewGate();
+        var partition = new ArchiveRelayPartition();
+        var server = new RuntimeHostRpcServer(endpoint, new RuntimeHostRequestAuthenticator(key, TimeProvider.System),
+            new RuntimeHostRequestDispatcher([], [], gate, compute: partition), [], gate);
+        using var stop = new CancellationTokenSource();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var serverTask = server.RunAsync(stop.Token);
+        var client = new RuntimeHostProviderClient(descriptor, endpoint, new RuntimeHostRequestAuthenticator(key, TimeProvider.System));
+        var offsets = new List<long>();
+        try
+        {
+            await client.ExchangeComputeArchiveAsync(new() { ArchiveTransport = true,
+                SignedPacket = ByteString.CopyFromUtf8("dispatch") }, (part, _) =>
+            {
+                offsets.Add(part.Offset);
+                if (part.Evidence.IsEmpty)
+                    return Task.FromResult(new ComputeArchivePartReply { Offset = part.Offset, Accepted = true, Build = partition.Build });
+                Assert.Equal(partition.Evidence, part.Evidence);
+                return Task.FromResult(new ComputeArchivePartReply { Offset = part.Offset, Accepted = true });
+            }, timeout.Token);
+
+            Assert.Equal(new long[] { 0, 1048576 }, offsets);
+            Assert.True(partition.Completed);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await serverTask; }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private sealed class ArchiveRelayPartition : IOfficeComputePartition
+    {
+        public ByteString Build { get; } = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(64 * 1024));
+        public ByteString Evidence { get; } = ByteString.CopyFrom(RandomNumberGenerator.GetBytes(1024 * 1024));
+        public bool Completed { get; private set; }
+
+        public async Task<ComputeExchangeResult> ExchangeAsync(ComputeExchange request, CancellationToken token,
+            Func<ComputeArchivePartRequest, CancellationToken, Task<ComputeArchivePartReply>>? relayArchivePart = null)
+        {
+            Assert.Equal("dispatch", request.SignedPacket.ToStringUtf8());
+            Assert.NotNull(relayArchivePart);
+            var received = await relayArchivePart(new(), token);
+            Assert.True(received.Accepted);
+            Assert.Equal(Build, received.Build);
+            var exported = await relayArchivePart(new() { Offset = 1048576, Evidence = Evidence }, token);
+            Assert.True(exported.Accepted);
+            Assert.Equal(1048576, exported.Offset);
+            Completed = true;
+            return new();
+        }
+    }
+
     [Fact]
     public async Task ProbeFailsClosedWhenProviderHasNoGuestChannelConnector()
     {

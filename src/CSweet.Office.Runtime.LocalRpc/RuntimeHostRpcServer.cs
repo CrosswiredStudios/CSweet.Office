@@ -191,6 +191,11 @@ public sealed class RuntimeHostRpcServer(
                     await OpenGuestChannelAsync(stream, request, cancellationToken);
                     return;
                 }
+                if (request.ComputeExchange is { ArchiveTransport: true, OperationCase: P.ComputeExchange.OperationOneofCase.SignedPacket })
+                {
+                    await ExchangeComputeArchiveAsync(stream, request, cancellationToken);
+                    return;
+                }
                 await foreach (var response in dispatcher.DispatchAsync(request, cancellationToken))
                 {
                     authenticator.Sign(response);
@@ -222,6 +227,31 @@ public sealed class RuntimeHostRpcServer(
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
         }
+    }
+
+    private async Task ExchangeComputeArchiveAsync(Stream stream, P.RuntimeHostEnvelope request, CancellationToken token)
+    {
+        async Task<P.ComputeArchivePartReply> Relay(P.ComputeArchivePartRequest part, CancellationToken ct)
+        {
+            var prompt = new P.RuntimeHostEnvelope
+            {
+                ProtocolVersion = request.ProtocolVersion, RequestId = request.RequestId,
+                ComputeExchangeResult = new() { ArchivePart = part }
+            };
+            authenticator.Sign(prompt);
+            await LengthDelimitedProtobuf.WriteAsync(stream, prompt, RuntimeHostProviderClient.ArchiveFrameBytes, ct);
+            var reply = await LengthDelimitedProtobuf.ReadAsync(stream, P.RuntimeHostEnvelope.Parser,
+                RuntimeHostProviderClient.ArchiveFrameBytes, ct);
+            if (reply is null || reply.ProtocolVersion != request.ProtocolVersion || reply.RequestId != request.RequestId ||
+                reply.ComputeExchange is not { OperationCase: P.ComputeExchange.OperationOneofCase.None, ArchivePart: { } response } ||
+                response.Offset != part.Offset || !authenticator.Validate(reply).Accepted)
+                throw new IOException("RuntimeHost received an invalid archive part response.");
+            return response;
+        }
+
+        var result = await dispatcher.ExchangeComputeAsync(request, token, Relay);
+        authenticator.Sign(result);
+        await LengthDelimitedProtobuf.WriteAsync(stream, result, endpointOptions.MaximumFrameBytes, token);
     }
 
     private async Task OpenGuestChannelAsync(
