@@ -21,6 +21,31 @@ public sealed class RuntimeHostProviderClient(
         (await CallAsync(new() { ComputeExchange = exchange },
             P.RuntimeHostEnvelope.BodyOneofCase.ComputeExchangeResult, token)).ComputeExchangeResult;
 
+    internal const int ArchiveFrameBytes = 2 * 1024 * 1024;
+
+    public async Task ExchangeComputeArchiveAsync(P.ComputeExchange exchange,
+        Func<P.ComputeArchivePartRequest, CancellationToken, Task<P.ComputeArchivePartReply>> relayPart, CancellationToken token)
+    {
+        if (exchange.OperationCase != P.ComputeExchange.OperationOneofCase.SignedPacket || !exchange.ArchiveTransport)
+            throw new ArgumentException("A signed archive dispatch is required.", nameof(exchange));
+        await using var stream = await LocalRuntimeHostTransport.ConnectAsync(endpointOptions, token);
+        var request = Prepare(new() { ComputeExchange = exchange });
+        await LengthDelimitedProtobuf.WriteAsync(stream, request, endpointOptions.MaximumFrameBytes, token);
+        while (true)
+        {
+            var response = await LengthDelimitedProtobuf.ReadAsync(stream, P.RuntimeHostEnvelope.Parser, ArchiveFrameBytes, token)
+                ?? throw new EndOfStreamException("RuntimeHost closed the archive exchange.");
+            ValidateResponse(request, response, P.RuntimeHostEnvelope.BodyOneofCase.ComputeExchangeResult);
+            if (response.ComputeExchangeResult.ArchivePart is not { } part) return;
+            var reply = BaseArchiveReply(request, await relayPart(part, token));
+            authenticator.Sign(reply);
+            await LengthDelimitedProtobuf.WriteAsync(stream, reply, ArchiveFrameBytes, token);
+        }
+    }
+
+    private static P.RuntimeHostEnvelope BaseArchiveReply(P.RuntimeHostEnvelope request, P.ComputeArchivePartReply part) =>
+        new() { ProtocolVersion = request.ProtocolVersion, RequestId = request.RequestId, ComputeExchange = new() { ArchivePart = part } };
+
     public async Task PinHeadquartersTrustAsync(
         A.PinnedHeadquartersTrust trust,
         CancellationToken cancellationToken = default)

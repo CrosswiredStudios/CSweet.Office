@@ -37,11 +37,24 @@ message RuntimeHostEnvelope {
 message ComputeExchange {
     oneof operation { bool inventory = 1; bytes signed_packet = 2; bytes signed_receipt = 3; bytes maintenance_receipt = 5; }
     string after_operation_id = 4;
+    bool archive_transport = 6;
+    ComputeArchivePartReply archive_part = 7;
 }
 message ComputeExchangeResult {
   bytes capacity_offer = 1;
   repeated bytes result_payloads = 2;
     bytes maintenance_entry = 3;
+  ComputeArchivePartRequest archive_part = 4;
+}
+message ComputeArchivePartRequest {
+  int32 offset = 1;
+  // An empty body requests a build part. A body stages an evidence part.
+  bytes evidence = 2;
+}
+message ComputeArchivePartReply {
+  int32 offset = 1;
+  bytes build = 2;
+  bool accepted = 3;
 }
 
 message ReconcileAttemptRequest {

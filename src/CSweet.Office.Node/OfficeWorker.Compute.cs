@@ -19,7 +19,7 @@ public sealed partial class OfficeWorker
     private ComputeInventory? computeInventory;
     private string lastSentComputeOperation = "";
 
-    private async Task RelayComputeAsync(CancellationToken token)
+    private async Task RelayComputeAsync(OfficeState state, OfficeCertificateLease certificates, CancellationToken token)
     {
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return;
         var client = _providers.Values.OfType<RuntimeHostProviderClient>().SingleOrDefault(x =>
@@ -29,8 +29,16 @@ public sealed partial class OfficeWorker
         {
             try
             {
-                while (computeInbox.Reader.TryRead(out var request)) await client.ExchangeComputeAsync(request, token);
-                var inventory = await client.ExchangeComputeAsync(new() { Inventory = true,
+                while (computeInbox.Reader.TryRead(out var request))
+                {
+                    if (request.OperationCase == ComputeExchange.OperationOneofCase.SignedPacket &&
+                        JsonSerializer.Deserialize<ComputeDispatchPacket>(request.SignedPacket.Span, ComputeProtocol.Json) is { } packet &&
+                        packet.Workload is { } workload && (workload.BuildArchive is not null || workload.EvidenceArchive is not null))
+                        await ExchangeComputeArchiveAsync(client, request, packet, state, certificates.Current, token);
+                    else
+                        await client.ExchangeComputeAsync(request, token);
+                }
+                var inventory = await client.ExchangeComputeAsync(new() { Inventory = true, ArchiveTransport = true,
                     AfterOperationId = Volatile.Read(ref lastSentComputeOperation) }, token);
                 Volatile.Write(ref computeInventory, new(inventory.CapacityOffer.IsEmpty ? null :
                     OfficeComputeOffer.Parser.ParseFrom(inventory.CapacityOffer), inventory.ResultPayloads.FirstOrDefault(),
@@ -47,6 +55,42 @@ public sealed partial class OfficeWorker
             try { await computeInbox.Reader.WaitToReadAsync(interval.Token); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
         }
+    }
+
+    private async Task ExchangeComputeArchiveAsync(RuntimeHostProviderClient client, ComputeExchange exchange,
+        ComputeDispatchPacket packet, OfficeState state, X509Certificate2 certificate, CancellationToken token)
+    {
+        var claim = JsonSerializer.Deserialize<ComputeDispatchAuthorization>(packet.Authorization.PayloadJson, ComputeProtocol.Json)
+            ?? throw new InvalidDataException("The archive dispatch has no authorization.");
+        var provider = OperatingSystem.IsMacOS() ? "office-apple-virtualization" : "office-hyperv";
+        if (claim.NodeId != state.OfficeId || claim.ProviderId != provider)
+            throw new UnauthorizedAccessException("The archive dispatch belongs to another Office.");
+        using var key = certificate.GetECDsaPublicKey() ?? throw new CryptographicException("Unavailable Office identity.");
+        var publicKey = key.ExportSubjectPublicKeyInfo();
+        var keyId = "office-" + Convert.ToHexStringLower(SHA256.HashData(publicKey))[..40];
+        var enrollment = new ComputeProviderEnrollment(claim.OrganizationId, state.OfficeId, provider,
+            new(keyId, Convert.ToBase64String(publicKey)));
+        var proof = new ComputeProviderWorkSigner(enrollment, certificate, keyId, TimeProvider.System);
+        var handler = certificateValidator.CreateHttpClientHandler(certificate);
+        handler.AllowAutoRedirect = false;
+        handler.UseCookies = false;
+        using var transport = new ComputeWorkHttpClient(new(options.ControlPlaneUrl), proof, null, handler);
+        exchange.ArchiveTransport = true;
+        await client.ExchangeComputeArchiveAsync(exchange, async (part, ct) =>
+        {
+            // The authenticated RuntimeHost requests parts only after verifying the signed dispatch.
+            // Headquarters separately requires its live lease and current grants for every part.
+            if (packet.Workload?.BuildArchive is { } build && part.Evidence.IsEmpty && part.Offset >= 0 &&
+                part.Offset < build.Length && part.Offset % ComputeBuildArchive.PartBytes == 0)
+                return new() { Offset = part.Offset, Accepted = true, Build = ByteString.CopyFrom(
+                    await transport.ReadBuildInputAsync(claim.OperationId, claim.DispatchId, part.Offset, build, ct)) };
+            if (packet.Workload?.EvidenceArchive is { } evidence && part.Offset >= 0 && part.Offset < evidence.Length &&
+                part.Offset % ComputeEvidenceArchive.PartBytes == 0 &&
+                part.Evidence.Length == Math.Min(ComputeEvidenceArchive.PartBytes, evidence.Length - part.Offset))
+                return new() { Offset = part.Offset, Accepted = await transport.UploadEvidencePartAsync(
+                    claim.OperationId, claim.DispatchId, part.Offset, part.Evidence.ToByteArray(), ct) };
+            throw new IOException("RuntimeHost requested an archive part outside the signed workload.");
+        }, token);
     }
 
     private static OfficeControlMessage SignComputeMaintenance(OfficeState state, X509Certificate2 cert, ComputeMaintenanceOutboxEntry entry)
