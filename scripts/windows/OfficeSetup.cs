@@ -15,13 +15,7 @@ using System.Windows.Forms;
 // Keep verified files locked through Windows Installer's final read of the cabinets.
 internal sealed class OfficeSetup : Form
 {
-#if WINDOWS_TEST_INSTALLER
-    const string ReleasePrefix = "windows-test-";
-    const string MsiOptions = " CSWEET_SETUP_EXE=1";
-#else
     const string ReleasePrefix = "v";
-    const string MsiOptions = "";
-#endif
     const string ShortcutName = "C-Sweet Office";
     const string WindowTitle = "C-Sweet Office Setup";
     readonly Label message = new Label { AutoSize = false, Dock = DockStyle.Fill, Text = "Download and install C-Sweet Office on this computer." };
@@ -33,10 +27,6 @@ internal sealed class OfficeSetup : Form
     OfficeSetup()
     {
         Text = WindowTitle; ClientSize = new Size(500, 155); Padding = new Padding(20);
-#if WINDOWS_TEST_INSTALLER
-        install.Text = "Continue";
-        message.Text = "Continue to download and verify C-Sweet Office Setup. The setup wizard will show what this PC needs before you start the installation.";
-#endif
         Font = SystemFonts.MessageBoxFont; StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(message); Controls.Add(progress); Controls.Add(install);
         install.Click += async delegate { await Run(); };
@@ -105,7 +95,7 @@ internal sealed class OfficeSetup : Form
                 }
                 if (msi == null) throw new InvalidDataException("Missing Windows installer.");
                 installing = true; message.Text = "Follow the Windows installer. Keep this window open.";
-                using (var proc = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), "/i \"" + msi + "\"" + MsiOptions) { UseShellExecute = true }))
+                using (var proc = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), "/i \"" + msi + "\"") { UseShellExecute = true }))
                 {
                     await Task.Run(() => proc.WaitForExit());
                     if (proc.ExitCode != 0 && proc.ExitCode != 3010) throw new InvalidOperationException("Windows Installer returned " + proc.ExitCode + ".");
@@ -114,9 +104,6 @@ internal sealed class OfficeSetup : Form
                     if (proc.ExitCode == 0 && File.Exists(shortcut))
                     {
                         Process.Start(shortcut);
-#if WINDOWS_TEST_INSTALLER
-                        installing = false; running = false; Close();
-#endif
                     }
                 }
             }

@@ -13,6 +13,14 @@ async function api(path, body) {
  if (!response.ok) { const info = await response.json().catch(() => null); throw new Error(info?.error || (response.status === 403 ? "Open C-Sweet Office from this computer’s app launcher." : "Office could not complete that action. Refresh the device status and try again.")); }
  return response.status === 200 ? response.json() : null;
 }
+function officeSummary(s, configured) {
+ if (s.installing) return "Follow your computer’s administrator prompt. You can leave this page open.";
+ if (s.runningAndConnected) return "Office is running and connected to Headquarters.";
+ if (!configured) return "Connect this computer to Headquarters so your team can run work here.";
+ if (s.services.every(service => service.state === "Running"))
+  return "Office services are running. Waiting for a current connection to Headquarters.";
+ return "Check the services running on this computer.";
+}
 function render(s) {
  latest = s;
  el("defaultLimits").textContent = "Default sharing limits · " + s.defaultCpu + " CPU cores · 4 GiB memory · 32 GiB storage";
@@ -21,7 +29,8 @@ function render(s) {
  const fresh = !configured && !s.installing;
  el("title").textContent = s.installing ? "Installing Office…" : configured ? "Your Office" : "Welcome to C-Sweet Office";
  el("device").textContent = s.machine;
- el("lead").textContent = s.installing ? "Follow your computer’s administrator prompt. You can leave this page open." : configured ? "Check the services running on this computer." : "Connect this computer to Headquarters so your team can run work here.";
+ const lead = officeSummary(s, configured);
+ if (el("lead").textContent !== lead) el("lead").textContent = lead;
  el("message").textContent = warning || s.message || "";
  el("setup").hidden = !fresh || !!s.verify;
  el("pair").hidden = !fresh || !s.verify || s.approved;
@@ -53,7 +62,10 @@ function render(s) {
 }
 async function refresh() {
  if (acting || updating) return updating;
- updating = api("status").then(render).catch(e => { el("message").textContent = e.message || "Open C-Sweet Office again to reconnect."; });
+ updating = api("status").then(render).catch(e => {
+  el("lead").textContent = "Current Office status is unavailable.";
+  el("message").textContent = e.message || "Open C-Sweet Office again to reconnect.";
+ });
  try { await updating; } finally { updating = null; }
 }
 async function act(path, body) {

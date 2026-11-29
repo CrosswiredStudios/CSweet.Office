@@ -1,15 +1,12 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string] $Output)
 $ErrorActionPreference = 'Stop'
-$exe = @(Get-ChildItem $Output -Filter '*.exe')
 $msi = @(Get-ChildItem $Output -Filter '*.msi')
-if ($exe.Count -ne 1 -or $msi.Count -ne 1) { throw 'Missing installer pair.' }
-$stream = [Reflection.Assembly]::LoadFile($exe[0].FullName).GetManifestResourceStream('OfficeFiles')
-$reader = [IO.StreamReader]::new($stream)
-try {
-    $build = $reader.ReadLine()
-    if ($build -notmatch '^\d+\.\d+\.\d+-\d+$' -or $reader.ReadLine() -cne "$($msi[0].Name)|$($msi[0].Length)|$((Get-FileHash $msi[0].FullName).Hash)" -or !$reader.EndOfStream) { throw 'Setup does not pin this MSI.' }
-} finally { $reader.Dispose() }
+if ($msi.Count -ne 1 -or (Get-ChildItem $Output -Filter '*.exe') -or
+    $msi[0].Name -cnotmatch '^csweet-office-(\d+\.\d+\.\d+-\d+)-windows-x64\.msi$') { throw 'Expected one Windows preview MSI.' }
+$build = $Matches[1]
+$expectedSum = "$((Get-FileHash $msi[0].FullName).Hash.ToLowerInvariant())  $($msi[0].Name)"
+if ([IO.File]::ReadAllText((Resolve-Path "$Output/SHA256SUMS")).TrimEnd() -cne $expectedSum) { throw 'Incorrect MSI checksum.' }
 $programs = [Environment]::GetFolderPath('ProgramFiles')
 $setup = Join-Path $programs 'CSweet\Office Setup'
 $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'C-Sweet Office.lnk'
@@ -69,12 +66,13 @@ public static extern bool PostMessage(System.IntPtr window, uint message, System
         }
     }
     if (!$wizard.WaitForExit(15000)) { throw 'Cancelling the wizard did not close it.' }
+    & (Join-Path $PSScriptRoot 'Test-WindowsPreviewContinuation.ps1') -Launcher (Join-Path $setup 'Open-WindowsTestOffice.ps1')
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if (!(Test-Path $shortcut) -or $link.Arguments -notlike "*$setup\Open-WindowsTestOffice.ps1*") { throw 'The Start menu launcher is missing.' }
     . (Join-Path $setup 'CSweet.OfficeRelease.ps1')
     $manifest = Read-CSweetSignedReleaseManifest ([IO.File]::ReadAllText("$setup\office-bootstrap.p7m.b64")) "$setup\office-release-signer.cer"
     $version = $manifest.officeVersion
-    if ("windows-test-$build" -cne [IO.File]::ReadAllText("$setup\test-build.txt") -or !$build.StartsWith("$version-")) { throw 'The installed manifest and downloader differ.' }
+    if ("windows-test-$build" -cne [IO.File]::ReadAllText("$setup\test-build.txt") -or !$build.StartsWith("$version-")) { throw 'The installed manifest and MSI build differ.' }
     $support = @($manifest.assets | Where-Object name -CEQ "csweet-office-$version-windows-support.zip")
     $dest = Join-Path $Output 'support'
     $parts = [Collections.Generic.List[string]]::new()
@@ -115,4 +113,4 @@ public static extern bool PostMessage(System.IntPtr window, uint message, System
     } finally { [IO.Directory]::Delete($existing.FullName, $false) }
 } finally { Invoke-Msi x }
 if ((Test-Path $setup) -or (Test-Path $shortcut)) { throw 'Test setup did not uninstall cleanly.' }
-Write-Host 'Verified Setup EXE pin, full-UI MSI launching the wizard, Cancel, Start menu launcher, signed support download, existing Office checks, and uninstall.'
+Write-Host 'Verified MSI checksum, full-UI MSI launching the wizard, Cancel, Start menu launcher, signed support download, existing Office checks, and uninstall.'

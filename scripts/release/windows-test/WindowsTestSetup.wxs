@@ -44,7 +44,7 @@
     <Property Id="WixShellExecTarget" Value="[ProgramMenuFolder]C-Sweet Office.lnk" />
     <CustomAction Id="OpenOfficeWizard" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Execute="immediate" Return="check" />
     <InstallUISequence>
-      <Custom Action="OpenOfficeWizard" After="ExecuteAction" Condition="UILevel = 5 AND NOT Installed AND NOT CSWEET_SETUP_EXE AND NOT REMOVE" />
+      <Custom Action="OpenOfficeWizard" After="ExecuteAction" Condition="UILevel = 5 AND NOT Installed AND NOT REMOVE" />
     </InstallUISequence>
     <InstallExecuteSequence><Custom Action="RemoveTestOffice" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" /></InstallExecuteSequence>
   </Package>
