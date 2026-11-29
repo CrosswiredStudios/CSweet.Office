@@ -10,7 +10,7 @@ on:
       - .github/workflows/windows-test-installer.yml
       - scripts/release/windows-test/**
       - scripts/tests/Test-WindowsTestInstaller.ps1
-      - scripts/windows/OfficeSetup.cs
+      - scripts/tests/Test-WindowsPreviewContinuation.ps1
 permissions:
   contents: read
 
@@ -35,11 +35,18 @@ jobs:
         id: build
         shell: powershell
         env:
+          GH_TOKEN: ${{ github.token }}
           REQUESTED_VERSION: ${{ inputs.version }}
           CERT_SHA256: ${{ vars.CSWEET_DEVELOPMENT_UPDATE_CERT_SHA256 }}
           DOTNET_ROLL_FORWARD: Major
         run: |
           $version = $env:REQUESTED_VERSION
+          # PRs can introduce a version whose signed bundle will only exist after merge.
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+            if ($LASTEXITCODE -ne 0 -or $tag -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Missing published Office test bundle.' }
+            $version = $Matches[1]
+          }
           if (!$version) { $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.VersionPrefix }
           ./scripts/release/windows-test/Build-WindowsTestInstaller.ps1 -Version $version -Revision $env:GITHUB_RUN_NUMBER -PublisherSha256 $env:CERT_SHA256 -Wix "$env:RUNNER_TEMP\wix\wix.exe" -Output artifacts/windows-test
           "tag=windows-test-$version-$env:GITHUB_RUN_NUMBER" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -56,7 +63,6 @@ jobs:
         with:
           name: windows-test-installer
           path: |
-            artifacts/windows-test/*.exe
             artifacts/windows-test/*.msi
             artifacts/windows-test/SHA256SUMS
           if-no-files-found: error
@@ -85,9 +91,8 @@ jobs:
           version_tag=v${build%-*}
           test "$(gh release view "$version_tag" --json isDraft --jq .isDraft)" = false
 
-          # The Setup EXE pins its matching MSI on this build-specific prerelease.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "C-Sweet Office for Windows $build (preview)" --notes-file ../scripts/release/windows-test/release-notes.md ./*.exe ./*.msi SHA256SUMS
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "C-Sweet Office for Windows $build (preview)" --notes-file ../scripts/release/windows-test/release-notes.md ./*.msi SHA256SUMS
           fi
           test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '(.isDraft == false) and .isPrerelease')" = true
 
@@ -95,13 +100,12 @@ jobs:
           asset_digest() {
             gh release view "$1" --json assets --jq ".assets[] | select(.name == \"$2\" and .state == \"uploaded\") | .digest"
           }
-          for file in csweet-office-"$build"-windows-x64.msi csweet-office-"$build"-windows-x64-setup.exe; do
-            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            test "$(asset_digest "$TAG" "$file")" = "$digest"
+          file="csweet-office-$build-windows-x64.msi"
+          digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          test "$(asset_digest "$TAG" "$file")" = "$digest"
+          existing=$(asset_digest "$version_tag" "$file")
+          if [[ -z "$existing" ]]; then
+            gh release upload "$version_tag" "$file"
             existing=$(asset_digest "$version_tag" "$file")
-            if [[ -z "$existing" ]]; then
-              gh release upload "$version_tag" "$file"
-              existing=$(asset_digest "$version_tag" "$file")
-            fi
-            test "$existing" = "$digest" || { echo "Release asset hash mismatch: $file" >&2; exit 1; }
-          done
+          fi
+          test "$existing" = "$digest" || { echo "Release asset hash mismatch: $file" >&2; exit 1; }

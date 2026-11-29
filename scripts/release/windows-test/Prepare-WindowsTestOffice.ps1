@@ -61,7 +61,7 @@ try {
             $trayScript = [regex]::Escape((Join-Path $PSScriptRoot 'Open-WindowsTestOffice.ps1'))
             foreach ($process in Get-CimInstance Win32_Process -Filter "Name='CSweet.Office.Node.exe' OR Name='powershell.exe'") {
                 if (($process.ExecutablePath -ieq $uiNode -and $process.CommandLine -match '\s--open-office\s*$') -or
-                    ($process.Name -ieq 'powershell.exe' -and $process.CommandLine -match ('\s-File\s+"' + $trayScript + '"\s*$'))) {
+                    ($process.Name -ieq 'powershell.exe' -and $process.CommandLine -match ('\s-File\s+"' + $trayScript + '"(?:\s+-ResumeBuild\s+"?' + [regex]::Escape($build) + '"?)?\s*$'))) {
                     Stop-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
                 }
             }
@@ -98,7 +98,7 @@ try {
         if ($feature.State -ne 'EnablePending') {
             Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All -NoRestart | Out-Null
         }
-        Report 'Save your work, restart Windows, then open C-Sweet Office from Start.'
+        Report 'Save your work and restart Windows to continue setup.'
         exit 3010
     }
     $manifest = Read-CSweetSignedReleaseManifest ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'office-bootstrap.p7m.b64'))) (Join-Path $PSScriptRoot 'office-release-signer.cer')
