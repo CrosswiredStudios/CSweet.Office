@@ -33,7 +33,7 @@ public sealed partial class OfficeWorker
                 {
                     if (request.OperationCase == ComputeExchange.OperationOneofCase.SignedPacket &&
                         JsonSerializer.Deserialize<ComputeDispatchPacket>(request.SignedPacket.Span, ComputeProtocol.Json) is { } packet &&
-                        packet.Workload is { } workload && (workload.BuildArchive is not null || workload.EvidenceArchive is not null))
+                        packet.Workload is { } workload && (workload.BuildArchive is not null || workload.EvidenceArchive is not null || workload.NodeDependencies is not null))
                         await ExchangeComputeArchiveAsync(client, request, packet, state, certificates.Current, token);
                     else
                         await client.ExchangeComputeAsync(request, token);
@@ -80,6 +80,10 @@ public sealed partial class OfficeWorker
         {
             // The authenticated RuntimeHost requests parts only after verifying the signed dispatch.
             // Headquarters separately requires its live lease and current grants for every part.
+            if (packet.Workload?.NodeDependencies is not null && part.Evidence.IsEmpty && part.Offset > 0 &&
+                part.Offset <= ComputeNodeDependencies.MaximumTotalBytes)
+                return new() { Offset = part.Offset, Accepted = await transport.ReportDependencyProgressAsync(
+                    claim.OperationId, claim.DispatchId, part.Offset, ct) };
             if (packet.Workload?.BuildArchive is { } build && part.Evidence.IsEmpty && part.Offset >= 0 &&
                 part.Offset < build.Length && part.Offset % ComputeBuildArchive.PartBytes == 0)
                 return new() { Offset = part.Offset, Accepted = true, Build = ByteString.CopyFrom(

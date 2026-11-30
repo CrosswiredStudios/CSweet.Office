@@ -183,8 +183,8 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                     spec.Architecture != Architecture || spec.NetworkPolicy.Mode != ComputeNetworkMode.None || spec.NetworkPolicy.AllowOutbound || spec.NetworkPolicy.Ports.Count != 0 ||
                     spec.Resources.GpuCount != 0 || !cleanup && (spec.TemplateId != local.Template.Id || !await CanProvisionAsync(token)))
                     throw new UnauthorizedAccessException("Compute dispatch exceeds the Office installation policy.");
-                await local.Journal.RunPhysicalAsync(verified, (decision, known, ct) =>
-                    ApplyAsync(local, verified, packet.Authorization, decision, known, relayArchivePart, ct), token);
+                await local.Journal.RunPhysicalAsync(verified, (decision, known, progress, ct) =>
+                    ApplyAsync(local, verified, packet.Authorization, decision, known, progress, relayArchivePart, ct), token);
                 break;
             case ComputeExchange.OperationOneofCase.SignedReceipt when request.SignedReceipt.Length is > 0 and <= 2048:
             case ComputeExchange.OperationOneofCase.MaintenanceReceipt when request.MaintenanceReceipt.Length is > 0 and <= 2048:
@@ -210,7 +210,7 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
     }
 
     private async Task<ComputePhysicalOutcome<bool>> ApplyAsync(State local, VerifiedComputeDispatch dispatch, SignedComputeDispatch signed,
-        ComputeJournalDecision decision, string? known,
+        ComputeJournalDecision decision, string? known, Action<long> progress,
         Func<ComputeArchivePartRequest, CancellationToken, Task<ComputeArchivePartReply>>? relayArchivePart,
         CancellationToken token)
     {
@@ -292,9 +292,16 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                 (archiveWork.BuildArchive is not null || archiveWork.EvidenceArchive is not null))
                 output = await ExecuteArchiveAsync(archiveWork, relayArchivePart,
                     (command, ct) => ComputeGuestCommandClient.ExecuteAsync(Connect, command, "linux", ct), token);
-            else if (dispatch.Workload is { Command: { } install, NodeDependencies: { } dependencies } && gateway != null)
-                output = await ComputeNodeDependencyInstaller.ExecuteAsync(dependencies, install, claim.OperationId,
-                    Connect, ct => gateway.CheckAsync(signed, ct), token);
+            else if (dispatch.Workload is { Command: { } install, NodeDependencies: { } dependencies } && gateway != null && relayArchivePart != null)
+            {
+                var reporter = new ComputeRestoreProgress(progress, async (bytes, ct) =>
+                {
+                    var reply = await relayArchivePart(new() { Offset = bytes }, ct);
+                    return reply.Accepted && reply.Offset == bytes;
+                }, clock);
+                output = await ComputeNodeDependencyInstaller.ExecuteWithProgressAsync(dependencies, install, claim.OperationId,
+                    Connect, ct => gateway.CheckAsync(signed, ct), reporter.AdvanceAsync, token);
+            }
             else if (dispatch.Workload is { Command: { } command, NodeDependencies: null })
                 output = new(Command: await RunCommandAsync(command, token));
             else if (dispatch.Workload?.BrowserTest is { } test)

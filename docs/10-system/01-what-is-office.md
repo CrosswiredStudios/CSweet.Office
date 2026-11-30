@@ -125,6 +125,14 @@ trusted. A dedicated, patched host provides better assurance. Development-only e
 automatic fallback and must never use production credentials or sensitive data. See
 [40-operations/08-security-postures.md](../40-operations/08-security-postures.md).
 
+## Managed npm restores
+
+RuntimeHost reports the cumulative number of verified tarball bytes through the enrolled Office node.
+An increase resets the seven-minute inactivity timer and lets Headquarters renew the current dispatch
+within its original authorization. A retry verifies the bytes already present in the workspace before
+resuming the transfer. See `src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs` and
+`src/CSweet.Office.Node/OfficeWorker.Compute.cs`. Verified: 2026-11-30.
+
 ## Next
 
 - [02-trust-model.md](02-trust-model.md) — the principals and the evidence each one requires.
