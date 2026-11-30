@@ -17,6 +17,9 @@ Types: deb
 URIs: $mirror
 Suites: noble noble-updates noble-security
 Components: main universe
+# Headless provisioning installs named packages. Optional command lookup, translation and
+# desktop catalogs can fail independently on the dated snapshot.
+Targets: Packages
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 Snapshot: 20261012T000000Z
 SOURCES
