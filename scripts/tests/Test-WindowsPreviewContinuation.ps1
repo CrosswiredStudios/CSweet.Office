@@ -66,8 +66,10 @@ try {
     $driver.Start()
     & $wizardPath
     $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
-    $expected = '"{0}" -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{1}" -ResumeBuild "{2}"' -f $shell, $wizardPath, $fixtureBuild
-    if ($fixture.TimedOut -or $fixture.Attempts -ne 1 -or $fixture.Command -cne $expected) { throw 'Restart did not schedule this wizard for the current user.' }
+    $expected = '"{0}" -NoProfile -STA -w Hidden -ep RemoteSigned -File "{1}" -ResumeBuild "{2}"' -f $shell, $wizardPath, $fixtureBuild
+    if ($fixture.TimedOut -or $fixture.Attempts -ne 1 -or $fixture.Command -cne $expected) {
+        throw "Restart registration failed (timed out: $($fixture.TimedOut), worker attempts: $($fixture.Attempts), expected command length: $($expected.Length), registered length: $($fixture.Command.Length))."
+    }
     & $wizardPath -ResumeBuild 'windows-test-0.0.0-1'
     if ($fixture.Attempts -ne 1) { throw 'Stale sign-in command resumed another build.' }
 

@@ -17,7 +17,8 @@ if ($ResumeBuild -and $ResumeBuild -cne $build) { return }
 
 function Register-OfficeSetupResume {
     $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
-    $command = '"{0}" -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{1}" -ResumeBuild "{2}"' -f $shell, $PSCommandPath, $build
+    # Windows limits RunOnce values to 260 characters, including the absolute executable and script paths.
+    $command = '"{0}" -NoProfile -STA -w Hidden -ep RemoteSigned -File "{1}" -ResumeBuild "{2}"' -f $shell, $PSCommandPath, $build
     if ($command.Length -gt 260) { throw 'The setup path exceeds the Windows sign-in command limit.' }
     if (!(Test-Path -LiteralPath $runOncePath)) { New-Item -Path $runOncePath | Out-Null }
     New-ItemProperty -LiteralPath $runOncePath -Name $resumeName -Value $command -PropertyType String -Force | Out-Null
