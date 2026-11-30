@@ -21,8 +21,10 @@ $images = "$InputRoot/guest-images"
 $guestInput = if ($WindowsOnly) { "$InputRoot/windows-guest" } else { "$images/windows-guest" }
 $computeProfile = Get-Content -Raw -LiteralPath (Join-Path $guestInput 'compute-image-profile.json') | ConvertFrom-Json
 $computeHash = (Get-FileHash -LiteralPath (Join-Path $guestInput 'csweet-compute-guest.vhdx') -Algorithm SHA256).Hash.ToLowerInvariant()
+$bootstrapSchema = Get-Content "$PSScriptRoot/../../release/office-bootstrap.schema.json" -Raw | ConvertFrom-Json -AsHashtable
+$computeSchema = $bootstrapSchema.properties.computeImage | ConvertTo-Json -Depth 20
 if ($computeProfile.imageDigest -cne "sha256:$computeHash" -or
-    (@($computeProfile.features) -join ',') -cnotmatch '^docker,docker-apps-v1(,browser-testing-v1)?(,distro-(alpine|ubuntu),distro-\3-[0-9]+-[0-9]+(-[0-9]+)?)?$') {
+    !($computeProfile | ConvertTo-Json -Depth 8 | Test-Json -Schema $computeSchema -ErrorAction SilentlyContinue)) {
     throw 'The compute disk does not match its release profile.'
 }
 $profilePath = Join-Path $guestInput 'guest-image-profile.json'

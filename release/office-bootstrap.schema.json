@@ -20,9 +20,14 @@
       "properties": {
         "imageDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
         "features": {
-          "enum": [
-            ["docker","docker-apps-v1"],
-            ["docker","docker-apps-v1","browser-testing-v1"]
+          "type": "array",
+          "prefixItems": [{"const":"docker"},{"const":"docker-apps-v1"}],
+          "oneOf": [
+            { "enum": [["docker","docker-apps-v1"],["docker","docker-apps-v1","browser-testing-v1"]] },
+            { "minItems":4, "items":false, "prefixItems":[{},{},{"const":"distro-alpine"},{"type":"string","pattern":"^distro-alpine-[0-9]+-[0-9]+(-[0-9]+)?$"}] },
+            { "minItems":5, "items":false, "prefixItems":[{},{},{"const":"browser-testing-v1"},{"const":"distro-alpine"},{"type":"string","pattern":"^distro-alpine-[0-9]+-[0-9]+(-[0-9]+)?$"}] },
+            { "minItems":4, "items":false, "prefixItems":[{},{},{"const":"distro-ubuntu"},{"type":"string","pattern":"^distro-ubuntu-[0-9]+-[0-9]+(-[0-9]+)?$"}] },
+            { "minItems":5, "items":false, "prefixItems":[{},{},{"const":"browser-testing-v1"},{"const":"distro-ubuntu"},{"type":"string","pattern":"^distro-ubuntu-[0-9]+-[0-9]+(-[0-9]+)?$"}] }
           ]
         }
       }
