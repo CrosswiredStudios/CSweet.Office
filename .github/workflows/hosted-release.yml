@@ -186,6 +186,7 @@ jobs:
       - name: Include the release-approved compute guest
         shell: bash
         env:
+          COMPUTE_PROFILE: ${{ vars.CSWEET_DEVELOPMENT_COMPUTE_PROFILE || 'alpine' }}
           IMAGE_URL: ${{ vars.CSWEET_DEVELOPMENT_COMPUTE_IMAGE_URL }}
           IMAGE_SHA256: ${{ vars.CSWEET_DEVELOPMENT_COMPUTE_IMAGE_SHA256 }}
           IMAGE_PARTS: ${{ vars.CSWEET_DEVELOPMENT_COMPUTE_IMAGE_PARTS }}
@@ -193,6 +194,15 @@ jobs:
           LIBGUESTFS_TRACE: '0'
         run: |
           set -euo pipefail
+          case "$COMPUTE_PROFILE" in
+            alpine)
+              export IMAGE_URL=https://github.com/CrosswiredStudios/CSweet.Office/releases/download/workspace-alpine-f2fda12e78f4/alpine-offline.vhdx
+              export IMAGE_SHA256=f2fda12e78f4438cad91a5c51cb96b9275e090ee51384c398bf78f5eb3d2c070
+              export IMAGE_PARTS=''
+              ;;
+            configured) ;;
+            *) echo 'Unknown compute image profile.' >&2; exit 1 ;;
+          esac
           [[ "$IMAGE_URL" == https://* && "$IMAGE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo 'Missing pinned development compute image.' >&2; exit 1; }
           disk=artifacts/windows-guest/csweet-compute-guest.vhdx
           bash scripts/release/receive-hosted-compute-image.sh "$disk"
@@ -208,6 +218,7 @@ jobs:
           distro=$(sed -nE 's/^ID="?([a-z]+)"?$/\1/p' <<< "$release")
           version=$(sed -nE 's/^VERSION_ID="?([0-9]+(\.[0-9]+){1,2})"?$/\1/p' <<< "$release")
           [[ "$distro" == alpine || "$distro" == ubuntu ]] && [[ -n "$version" ]] || exit 1
+          [[ "$COMPUTE_PROFILE" != alpine || "$distro" == alpine ]] || exit 1
           jq -n --arg digest "sha256:$IMAGE_SHA256" --arg os "distro-$distro" --arg version "${version//./-}" \
             '{imageDigest:$digest,features:["docker","docker-apps-v1","browser-testing-v1",$os,($os+"-"+$version)]}' \
             > artifacts/windows-guest/compute-image-profile.json
