@@ -6,7 +6,7 @@ After the hosted development workflow publishes the versioned bundle, it queues 
 
 ## Prepare the development bundle
 
-The Windows Office bundle defaults to the Alpine compute disk pinned in `hosted-release.yml`.
+The Windows Office bundle defaults to the Alpine workspace disk and capabilities pinned in `release/hosted-alpine-workspace.json`.
 Set `CSWEET_DEVELOPMENT_COMPUTE_PROFILE=configured` to package another approved disk, including Ubuntu.
 For this profile, release owners supply an immutable HTTPS VHDX URL in
 `CSWEET_DEVELOPMENT_COMPUTE_IMAGE_URL` and its independently approved SHA-256 in
@@ -15,8 +15,8 @@ compute guest service, offline Python and Node images, and the `browser-testing-
 For multipart GitHub release inputs,
 set the URL to the first `.vhdx.part001` asset and `CSWEET_DEVELOPMENT_COMPUTE_IMAGE_PARTS` to the
 part count. Each part except the last is 1 GiB. The digest always covers the complete VHDX.
-The hosted image job checks the
-digest, disk format, executable and installed profile before packaging. The destination verifies the
+The release checks the disk digest before packaging. Configured workspace disks also undergo offline
+inspection of their format, executable and installed profile. The destination verifies the
 digest again before signing its local copy. A separate, stable development update certificate is
 supplied in the Actions secrets `CSWEET_DEVELOPMENT_UPDATE_PFX` (base64 PKCS#12) and
 `CSWEET_DEVELOPMENT_UPDATE_PASSWORD`. Only the public certificate goes in the support and full
@@ -40,11 +40,17 @@ against that tag to release its original source, or bump the version for the new
 release notes and release-discovery errors fail before expensive builds. Release runs share one
 concurrency group so branch and tag runs cannot publish simultaneously. Builds explicitly use the
 published Office.Contracts pin. The current hosted release targets **Windows x64 only**:
-the `binaries` job builds on `windows-2022`, and the independent `windows-image` job builds its
-Hyper-V VHDX on `ubuntu-24.04`. Publishing waits for both. Hyper-V still uses a Linux guest OS;
-the Ubuntu image-builder runner is required for the Windows bundle. Firecracker and Linux binary
-builds are deferred and cannot consume the Windows image job's 90-minute timeout. No repository
-secrets or signing identity are required.
+the `binaries` job builds on `windows-2022`, and `windows-guest` downloads the reviewed runtime and
+workspace disks. Publication waits for those two jobs. The existing full Windows bundle includes
+both images for compatibility with installed Offices.
+
+Ubuntu runtime candidates have their own workflow and release tags. Guest build input changes on
+main or a manual dispatch start a candidate build. The candidate publisher records its SHA-256 in
+the release tag and transports large disks in 1 GiB parts. To select a candidate, boot its exact
+disk with the target Office host, check the guest broker and builder, then update the reviewed
+digest and part count in `release/hosted-runtime-image.json`. A candidate build failure leaves
+the Office release pin intact. Destination-host certification still applies. Verified 2026-11-30.
+[Candidate workflow](../../.github/workflows/hosted-runtime-image.yml) · [Runtime receiver](../../scripts/release/receive-hosted-runtime-image.sh) · [Office release workflow](../../.github/workflows/hosted-release.yml)
 
 `Publish-HostedOfficeAssets.ps1 -WindowsOnly` packages the downloaded `binaries-win-x64` and
 `windows-guest` artifacts. Its manifest contains exactly the Windows support and full bundle;

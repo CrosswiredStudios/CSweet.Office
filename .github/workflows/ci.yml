@@ -39,6 +39,9 @@ jobs:
       - name: Test hosted release manifest and archive layout
         shell: pwsh
         run: ./scripts/tests/Test-HostedManifest.ps1
+      - name: Verify pinned runtime image acquisition
+        if: runner.os == 'Linux'
+        run: bash scripts/tests/test-hosted-runtime-image.sh
       - name: Verify release certification metadata
         shell: pwsh
         run: ./scripts/tests/Test-OfficeReleaseCertification.ps1

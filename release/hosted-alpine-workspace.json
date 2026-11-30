@@ -1,0 +1,4 @@
+{
+  "imageDigest": "sha256:f2fda12e78f4438cad91a5c51cb96b9275e090ee51384c398bf78f5eb3d2c070",
+  "features": ["docker", "docker-apps-v1", "browser-testing-v1", "distro-alpine", "distro-alpine-3-24-4"]
+}
