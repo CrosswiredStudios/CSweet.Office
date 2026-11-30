@@ -6,7 +6,9 @@ After the hosted development workflow publishes the versioned bundle, it queues 
 
 ## Prepare the development bundle
 
-For the Windows compute image, release owners supply an immutable HTTPS VHDX URL in
+The Windows Office bundle defaults to the Alpine compute disk pinned in `hosted-release.yml`.
+Set `CSWEET_DEVELOPMENT_COMPUTE_PROFILE=configured` to package another approved disk, including Ubuntu.
+For this profile, release owners supply an immutable HTTPS VHDX URL in
 `CSWEET_DEVELOPMENT_COMPUTE_IMAGE_URL` and its independently approved SHA-256 in
 `CSWEET_DEVELOPMENT_COMPUTE_IMAGE_SHA256`. Use the certified developer image containing the
 compute guest service, offline Python and Node images, and the `browser-testing-v1` profile.
