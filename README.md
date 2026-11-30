@@ -12,9 +12,9 @@ C-Sweet Office lets this computer run work for your team. Connect it to a Headqu
 | Ubuntu 24.04 LTS | Signed DEB for AMD64 or ARM64. Open it with your package installer. | KVM, cgroup v2 and hardware virtualization. Desktop setup needs a graphical administrator prompt. |
 | macOS | Signed, notarized PKG for Apple silicon or Intel. Open it in Finder. | A supported Virtualization.framework host and matching certified guest assets. |
 
-**Windows preview** Under **Assets** on the Office release, download the latest numbered EXE ending in `-setup.exe`. It verifies the matching MSI and opens **C-Sweet Office Setup**. You can also double-click the matching MSI directly. If you have the original 0.19.0 build 4 MSI, open **C-Sweet Office (Windows test)** from Start after installation. [Office releases](https://github.com/CrosswiredStudios/CSweet.Office/releases)
+**Windows preview** Download the numbered Windows x64 `.msi` under **Assets** and double-click it to open **C-Sweet Office Setup**. [Office releases](https://github.com/CrosswiredStudios/CSweet.Office/releases)
 
-On a fresh Windows x64 PC, choose **Install** in the setup wizard. It downloads about 7 GB and checks Hyper-V. If Windows needs to restart, reopen Office from Start afterward. Choose **Open Office** to connect to Headquarters. You can uninstall **C-Sweet Office** from **Settings → Apps → Installed apps**. This Windows preview is unsigned. [Windows test requirements](docs/60-release/07-hosted-development-bundles.md) · [Uninstall and cleanup](docs/40-operations/06-uninstall-and-removal.md)
+Choose **Install** and approve the administrator prompt. Setup downloads about 7 GB and checks Hyper-V. Starting with 0.19.4, if setup requests a restart, sign back in to the same Windows account to continue. Setup opens the Office configuration page in your browser as soon as preparation finishes. You can also open **C-Sweet Office** from Start. This Windows preview is unsigned. [Windows test requirements](docs/60-release/07-hosted-development-bundles.md) · [Uninstall and cleanup](docs/40-operations/06-uninstall-and-removal.md)
 
 ## Quick start with a desktop installer (0.19 and later)
 
@@ -25,7 +25,7 @@ On a fresh Windows x64 PC, choose **Install** in the setup wizard. It downloads 
    - **I host my own Headquarters.** Enter the address or IP you normally use for Headquarters, including a custom port if needed. Office uses HTTPS and the certificate must cover that address. Sign in to that instance as an administrator, match the code and approve the named computer. A phone must be able to reach the private address over its network or VPN. Private pairing works without a C-Sweet account.
    - **Headquarters already gave me a connection code.** Open **I have a connection code**. Paste the Execution Gateway address and the one-use code from Headquarters. Enter the certificate fingerprint when your administrator supplies one. After installation, compare the machine identity and approve it in Headquarters.
 3. Back on the Office computer, review the destination and CPU, memory and storage limits, allow it to run work, and choose **Install on this computer**. Approve your operating system’s installer prompt.
-4. Look for this computer in **Device health**. Check its Office ID, gateway, authenticated connection time and sharing limits. In Headquarters, verify the same Office is approved and eligible for work. A running service alone does not establish readiness.
+4. The Office page confirms when its services are running and it has connected to Headquarters. Look for this computer in **Device health**. Check its Office ID, gateway, authenticated connection time and sharing limits. In Headquarters, verify the same Office is approved and eligible for work. A running service alone does not establish readiness.
 
 If you started an assisted installation in Headquarters, continue in that wizard. Opening C-Sweet Office on an already configured machine shows device health, including when the services have stopped. **Save diagnostic summary** exports the displayed service and connection details for troubleshooting.
 

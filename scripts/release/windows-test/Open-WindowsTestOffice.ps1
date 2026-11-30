@@ -1,12 +1,32 @@
+[CmdletBinding()]
+param([string] $ResumeBuild)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $title = 'C-Sweet Office'
-$office = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CSweet\Office'
+$office = Join-Path (Split-Path -Parent $PSScriptRoot) 'Office'
 $build = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'test-build.txt')).Trim()
 $receipt = Join-Path $office 'windows-test-build.txt'
+
+# RunOnce belongs to the interactive user, including when another account approves UAC.
+$runOncePath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$resumeName = "CSweet.Office.Setup.$build"
+if ($ResumeBuild -and $ResumeBuild -cne $build) { return }
+
+function Register-OfficeSetupResume {
+    $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    # Windows limits RunOnce values to 260 characters, including the absolute executable and script paths.
+    $command = '"{0}" -NoProfile -STA -w Hidden -ep RemoteSigned -File "{1}" -ResumeBuild "{2}"' -f $shell, $PSCommandPath, $build
+    if ($command.Length -gt 260) { throw 'The setup path exceeds the Windows sign-in command limit.' }
+    if (!(Test-Path -LiteralPath $runOncePath)) { New-Item -Path $runOncePath | Out-Null }
+    New-ItemProperty -LiteralPath $runOncePath -Name $resumeName -Value $command -PropertyType String -Force | Out-Null
+}
+
+function Clear-OfficeSetupResume {
+    Remove-ItemProperty -LiteralPath $runOncePath -Name $resumeName -ErrorAction SilentlyContinue
+}
 
 function Test-Prepared {
     return ([IO.File]::Exists($receipt) -and [IO.File]::ReadAllText($receipt).Trim() -ceq $build -and
@@ -15,6 +35,7 @@ function Test-Prepared {
 
 try {
     if (Test-Prepared) {
+        Clear-OfficeSetupResume
         & (Join-Path $office 'Open-CSweetOffice.ps1')
         return
     }
@@ -93,7 +114,6 @@ try {
     }
 
     $primary.add_Click({
-        if ($primary.Text -eq 'Open Office') { $job.OpenOffice = $true; $form.Close(); return }
         if ($primary.Text -eq 'Close') { $form.Close(); return }
         $id = [guid]::NewGuid()
         $job.StatusFile = Join-Path $PSScriptRoot ("status-{0}.txt" -f $id.ToString('N'))
@@ -131,9 +151,16 @@ try {
             $worker.Dispose()
             $job.Worker = $null
             if ($code -eq 3010) {
-                Show-Result 'Restart Windows to continue' 'Save your work and restart this PC. Then open C-Sweet Office from Start to continue setup.' 'Close'
+                try {
+                    Register-OfficeSetupResume
+                    Show-Result 'Restart Windows to continue' 'Save your work and restart this PC. Setup will continue when you sign back in to this Windows account.' 'Close'
+                } catch {
+                    Show-Result 'Restart Windows to continue' 'Windows could not schedule setup to resume. After restarting, open C-Sweet Office from Start to continue.' 'Close'
+                }
             } elseif ($code -eq 0 -and (Test-Prepared)) {
-                Show-Result 'Ready to connect to Headquarters' 'Open Office to connect this PC to your hosted or private Headquarters and finish installing the Office services. You can also open Office later from Start.' 'Open Office'
+                Clear-OfficeSetupResume
+                $job.OpenOffice = $true
+                $form.Close()
             } else {
                 $reason = if ([IO.File]::Exists($job.StatusFile)) { [IO.File]::ReadAllText($job.StatusFile) }
                     else { 'Close any other Office setup window and try again.' }
@@ -154,6 +181,7 @@ try {
             }
         } catch [IO.IOException] {} catch [UnauthorizedAccessException] {} catch [ArgumentException] {}
     })
+    if ($ResumeBuild) { $form.add_Shown({ $primary.PerformClick() }) }
     try { [void]$form.ShowDialog() }
     finally { $timer.Dispose(); $form.Dispose() }
     if ($job.OpenOffice) { & (Join-Path $office 'Open-CSweetOffice.ps1') }

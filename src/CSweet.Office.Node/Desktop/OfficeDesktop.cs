@@ -145,7 +145,7 @@ internal sealed class OfficeDesktop : IDisposable
             {
                 var installed = await installation == 0;
                 if (installed || services.Any(s => s.State != "Awaiting setup")) Clear();
-                message = installed ? "Services installed. Check this computer in Headquarters." : "Setup did not finish. Check administrator approval, the gateway and virtualization before retrying.";
+                message = installed ? null : "Setup did not finish. Check administrator approval, the gateway and virtualization before retrying.";
             }
             catch (Exception) { message = "The installer could not finish. Check the installed package and administrator permission."; }
             installation = null;
@@ -210,7 +210,7 @@ internal sealed class OfficeDesktop : IDisposable
             catch (Exception e) when (e is IOException or ArgumentException or JsonException) { }
         }
         return Results.Ok(new { machine = Environment.MachineName, version = typeof(OfficeDesktop).Assembly.GetName().Version?.ToString(3),
-            health, manage,
+            health, manage, runningAndConnected = health?.IsRunningAndConnected(services, DateTimeOffset.UtcNow) == true,
             defaultCpu = Math.Max(1, Environment.ProcessorCount - 1), services, verify, qr, matchingCode = link?.MatchingCode, expires = link?.Until, headquarters = destination?.Authority,
             gateway = gateway?.Authority, approved = token != null, installing = installation != null, message });
     }

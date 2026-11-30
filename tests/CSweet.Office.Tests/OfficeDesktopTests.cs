@@ -40,6 +40,24 @@ public class OfficeDesktopTests
     }
 
     [Theory]
+    [InlineData("Connected", 0, "Running", true)]
+    [InlineData("Connected", 44, "Running", true)]
+    [InlineData("Connected", 45, "Running", false)]
+    [InlineData("Connected", -1, "Running", false)]
+    [InlineData("Connected", 0, "Awaiting setup", false)]
+    [InlineData("Connected", 0, "Stopped", false)]
+    [InlineData("Connecting", 0, "Running", false)]
+    [InlineData("Reconnecting", 0, "Running", false)]
+    public void ConnectedStatusRequiresRunningServicesAndRecentAuthenticatedReport(
+        string connection, int ageSeconds, string runtimeState, bool expected)
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var health = new OfficeHealth(Guid.NewGuid(), "hq.example", connection, now.AddSeconds(-ageSeconds), 2, 4096, 32768, 0, 2);
+        DesktopService[] services = [new("Node", "Running"), new("RuntimeHost", runtimeState), new("Maintenance", "Running")];
+        Assert.Equal(expected, health.IsRunningAndConnected(services, now));
+    }
+
+    [Theory]
     [InlineData("192.168.10.4:8443", "https://192.168.10.4:8443/")]
     [InlineData("hq.studio.test", "https://hq.studio.test/")]
     [InlineData("[fd00::3]:8443", "https://[fd00::3]:8443/")]

@@ -1,5 +1,9 @@
 # Windows installation
 
+For the **0.19.4 Windows preview**, double-click the numbered x64 MSI and choose **Install**. If Hyper-V requires a restart, save your work, restart, and sign back in with the same Windows account. Setup resumes and opens Office configuration in the browser when preparation finishes. You can also open **C-Sweet Office** from Start. After pairing and service installation, the page confirms the connection when all Office services are running and the Node has reported an authenticated connection within the past 45 seconds.
+
+Verified: 2026-11-28. [Preview wizard](../../scripts/release/windows-test/Open-WindowsTestOffice.ps1) · [Connection status](../../src/CSweet.Office.Node/Desktop/OfficeHealth.cs) · [Office page](../../src/CSweet.Office.Node/Desktop/Web/office.js)
+
 In Office 0.19.0, install the signed desktop package and open **C-Sweet Office** from the Start menu. Choose a managed or private Headquarters, confirm the computer in your browser or on your phone, then review sharing limits and authorize installation. See the [desktop quick start](../../README.md#quick-start-with-a-desktop-installer-019-and-later) for release availability. The procedures below cover administrative and headless installation.
 
 Verified: 2026-11-24 against `CSweet.Office.Node/Desktop/OfficeDesktop.cs` (`Begin`, `Install`) and `OfficeDesktopInstaller.InstallAsync`. Signed installer acceptance on this platform is a release gate.

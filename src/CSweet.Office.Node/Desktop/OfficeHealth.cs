@@ -10,6 +10,10 @@ internal sealed record OfficeHealth(Guid OfficeId, string Gateway, string Connec
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CSweet", "OfficeStatus")
         : OperatingSystem.IsMacOS() ? "/Library/Application Support/CSweet/OfficeStatus" : "/run/csweet-office-status";
 
+    internal bool IsRunningAndConnected(IReadOnlyList<DesktopService> services, DateTimeOffset now) =>
+        Connection == "Connected" && CheckedAt <= now && CheckedAt > now.AddSeconds(-45) &&
+        services.Count > 0 && services.All(service => service.State == "Running");
+
     internal static OfficeHealth? Read()
     {
         try { return JsonSerializer.Deserialize<OfficeHealth>(File.ReadAllText(Path.Combine(DirectoryPath, "health.json"))); }

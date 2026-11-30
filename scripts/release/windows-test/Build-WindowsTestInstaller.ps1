@@ -37,15 +37,8 @@ try {
         & $Wix build -arch x64 -ext WixToolset.Util.wixext/4.0.6 -d "Version=$($v.Major).$($v.Minor).$Revision" -o "$Output/$name.msi" WindowsTestSetup.wxs
         if ($LASTEXITCODE -ne 0) { throw 'Failed to build Windows test MSI.' }
         $msi = Get-Item "$Output/$name.msi"
-        [IO.File]::WriteAllLines("$inputs/assets.txt", @($build, "$($msi.Name)|$($msi.Length)|$((Get-FileHash $msi.FullName).Hash)"))
-        $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-        $source = (Get-Item -LiteralPath (Join-Path $repo 'scripts\windows\OfficeSetup.cs')).FullName
-        $resource = Join-Path $inputs 'assets.txt'
-        $executable = Join-Path $Output "$name-setup.exe"
-        & $compiler /nologo /target:winexe /platform:x64 /optimize+ /define:WINDOWS_TEST_INSTALLER /reference:System.Net.Http.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$resource,OfficeFiles" "/out:$executable" $source
-        if ($LASTEXITCODE -ne 0) { throw 'Failed to build Windows test Setup EXE.' }
-        $sums = Get-ChildItem -Path "$Output/*.msi","$Output/*.exe" | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLowerInvariant())  $($_.Name)" }
-        [IO.File]::WriteAllText("$Output/SHA256SUMS", ($sums -join "`n") + "`n", [Text.Encoding]::ASCII)
+        $sum = "$((Get-FileHash $msi.FullName).Hash.ToLowerInvariant())  $($msi.Name)"
+        [IO.File]::WriteAllText("$Output/SHA256SUMS", $sum + "`n", [Text.Encoding]::ASCII)
     } finally { Pop-Location }
 } finally {
     if ([IO.Path]::GetDirectoryName($inputs) -eq [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') -and
