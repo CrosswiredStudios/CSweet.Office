@@ -72,7 +72,7 @@ try {
     catch { $rejected = $_.Exception.Message -like '*compute disk does not match*' }
     if (!$rejected) { throw 'Packaging admitted a substituted workspace disk.' }
     $browserProfile = $computeProfile | ConvertFrom-Json
-    $browserProfile.features += 'browser-testing-v1'
+    $browserProfile.features += @('browser-testing-v1','distro-alpine','distro-alpine-3-24-4')
     $browserProfile | ConvertTo-Json | Set-Content -LiteralPath $computeProfilePath -Encoding utf8
     & "$repository/scripts/release/Publish-HostedOfficeAssets.ps1" -Version $version -InputRoot "$root/input" -OutputRoot "$root/output"
     $manifest = Get-Content "$root/output/office-bootstrap.json" -Raw | ConvertFrom-Json
@@ -127,8 +127,8 @@ try {
             ('sha256:' + (Get-FileHash "$windowsInput/windows-guest/csweet-compute-guest.vhdx").Hash.ToLowerInvariant())) {
             throw 'The installed publisher pin could not verify the packaged compute image digest.'
         }
-        if (@($signedManifest.computeImage.features) -cnotcontains 'browser-testing-v1') {
-            throw 'The signed manifest lost the browser testing feature.'
+        if (($signedManifest.computeImage.features -join ',') -cne ($browserProfile.features -join ',')) {
+            throw 'The signed manifest lost the verified guest features or distribution.'
         }
     } finally { $publisher.Dispose(); $rsa.Dispose() }
     $windowsManifest = Get-Content "$root/windows-only-output/office-bootstrap.json" -Raw | ConvertFrom-Json
@@ -148,6 +148,11 @@ try {
         }
     } finally { $windowsZip.Dispose() }
     $schema = "$repository/release/office-bootstrap.schema.json"
+    $windowsManifest.computeImage.features = @('docker','docker-apps-v1','browser-testing-v1','distro-ubuntu','distro-ubuntu-24-04')
+    if (!($windowsManifest | ConvertTo-Json -Depth 8 | Test-Json -SchemaFile $schema)) { throw 'Ubuntu release labels were rejected.' }
+    $windowsManifest.computeImage.features[-1] = 'distro-alpine-3-24-4'
+    if ($windowsManifest | ConvertTo-Json -Depth 8 | Test-Json -SchemaFile $schema -ErrorAction SilentlyContinue) { throw 'Mismatched distribution labels were accepted.' }
+    $windowsManifest.computeImage.features = $browserProfile.features
     $windowsManifest.assets = @($windowsManifest.assets[0], $windowsManifest.assets[0])
     if ($windowsManifest | ConvertTo-Json -Depth 6 | Test-Json -SchemaFile $schema -ErrorAction SilentlyContinue) {
         throw 'Duplicate support assets cannot replace the required Windows bundle.'
