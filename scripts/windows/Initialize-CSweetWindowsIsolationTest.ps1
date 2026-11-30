@@ -197,7 +197,7 @@ if ($PrebuiltRoot) {
         $computeImage = Join-Path $PrebuiltRoot 'guest\csweet-compute-guest.vhdx'
         $computeDigest = 'sha256:' + (Get-FileHash -LiteralPath $computeImage -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($computeDigest -cne $bundle.computeImage.imageDigest -or
-            (@($bundle.computeImage.features) -join ',') -cnotin @('docker,docker-apps-v1', 'docker,docker-apps-v1,browser-testing-v1')) {
+            (@($bundle.computeImage.features) -join ',') -cnotmatch '^docker,docker-apps-v1(,browser-testing-v1)?(,distro-(alpine|ubuntu),distro-\3-[0-9]+-[0-9]+(-[0-9]+)?)?$') {
             throw 'The development compute disk differs from the release profile.'
         }
     }

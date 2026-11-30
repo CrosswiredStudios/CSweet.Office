@@ -39,19 +39,33 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
     private static string Provider => OperatingSystem.IsMacOS() ? "office-apple-virtualization" : "office-hyperv";
     private static string Architecture => OperatingSystem.IsMacOS() ? IsolationProviderCatalog.AppleVirtualization().HostArchitecture : "x64";
     private static readonly HashSet<string> Actions = [InfrastructureActions.Provision, InfrastructureActions.Execute,
-        InfrastructureActions.Start, InfrastructureActions.Stop, InfrastructureActions.Restart, InfrastructureActions.Destroy];
+        InfrastructureActions.Start, InfrastructureActions.Stop, InfrastructureActions.Restart, InfrastructureActions.Destroy, InfrastructureActions.PublishPort];
     private readonly SemaphoreSlim initialization = new(1);
     private readonly WindowsHyperVSocketTransport socket = new(new() { LinuxVsockPort = ComputeGuestWire.Port });
     private State? state;
+    private OfficeComputeAccess? gateway;
+    private readonly ComputeLocalPortPublisher publisher = new();
+    public override void Dispose()
+    {
+        publisher.Dispose();
+        gateway?.Dispose();
+        base.Dispose();
+    }
     private sealed record State(PinnedHeadquartersTrust Trust, ComputeTemplate Template, ComputeBackend Backend,
         ComputeReplayJournal Journal, ComputeDispatchVerifier Verifier);
 
     private async Task<State?> OpenAsync(CancellationToken token)
     {
-        if (policy.OrganizationId == Guid.Empty || !(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())) return null;
+        if ((!policy.Enabled && policy.OrganizationId == Guid.Empty && string.IsNullOrEmpty(policy.ImageDigest)) ||
+            !(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())) return null;
         await initialization.WaitAsync(token);
         try
         {
+            if (gateway == null)
+            {
+                var path = Path.Combine(storage.ResolveStateDirectory(), "compute-gateway.json");
+                if (File.Exists(path)) gateway = new OfficeComputeAccess(path);
+            }
             if (state is not null) return state;
             var pin = trust.ReadTrust();
             if (pin is null || pin.OfficeId == Guid.Empty) return null;
@@ -61,7 +75,7 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                 policy.Features.Length > 64 || policy.Features.Any(x => !ComputeSpecification.Identifier(x)))
                 throw new InvalidDataException("Invalid installed Office compute policy.");
             var enrollment = new ComputeProviderEnrollment(policy.OrganizationId, pin.OfficeId, Provider,
-                new(pin.AssignmentSigningKeyId, Convert.ToBase64String(pin.AssignmentVerificationPublicKey)));
+                new(pin.AssignmentSigningKeyId, Convert.ToBase64String(pin.AssignmentVerificationPublicKey))) { SharedOffice = true };
             var directory = Path.Combine(storage.ResolveStateDirectory(), "compute-journal");
             Directory.CreateDirectory(directory);
             var journal = OperatingSystem.IsMacOS() ? new ComputeReplayJournal(directory, enrollment, capacity, clock)
@@ -83,11 +97,11 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
             catch (InvalidDataException) when (OperatingSystem.IsWindows() && policy.PreviousOrganizationId is Guid previous &&
                 previous != Guid.Empty && previous != policy.OrganizationId)
             {
-                var retired = ComputeReplayJournal.OpenForWindowsService(directory, enrollment with { OrganizationId = previous }, capacity,
+                var retired = ComputeReplayJournal.OpenForWindowsService(directory, enrollment with { OrganizationId = previous, SharedOffice = false }, capacity,
                     clock, "CSweet.Office.RuntimeHost");
                 // Headquarters completes business deletion only after provider-confirmed teardown.
                 // Reassignment must fail if the local journal still contains a physical reservation.
-                await retired.RebindRetiredEnrollmentAsync(enrollment, static (_, _) => Task.FromResult(false), token);
+                await retired.RebindRetiredEnrollmentAsync(enrollment with { SharedOffice = false }, static (_, _) => Task.FromResult(false), token);
                 await journal.InitializeAsync(ConfirmStopped, token);
             }
             return state = new(pin, template, backend, journal, verifier);
@@ -141,10 +155,12 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
             case ComputeExchange.OperationOneofCase.Inventory:
                 if (await CanProvisionAsync(token))
                 {
-                    var offer = new OfficeComputeOffer { OrganizationId = policy.OrganizationId.ToString("D"), TemplateId = local.Template.Id,
+                    var offer = new OfficeComputeOffer { TemplateId = local.Template.Id,
                         ImageDigest = local.Template.ImageDigest, MaximumEnvironments = policy.MaximumEnvironments,
                         CpuCount = policy.CpuCount, MemoryMib = policy.MemoryMiB, DiskMib = policy.DiskMiB };
                     offer.Features.Add(local.Template.Features.Order(StringComparer.Ordinal));
+                    if (gateway != null && local.Template.Features.Contains("docker-apps-v1"))
+                        offer.Features.Add(["office-review-link-v1", "office-npm-restore-v1"]);
                     if (request.ArchiveTransport && local.Template.Features.Contains(ComputeBrowserTest.Feature))
                         offer.Features.Add([ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature]);
                     response.CapacityOffer = offer.ToByteString();
@@ -168,7 +184,7 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                     spec.Resources.GpuCount != 0 || !cleanup && (spec.TemplateId != local.Template.Id || !await CanProvisionAsync(token)))
                     throw new UnauthorizedAccessException("Compute dispatch exceeds the Office installation policy.");
                 await local.Journal.RunPhysicalAsync(verified, (decision, known, ct) =>
-                    ApplyAsync(local, verified, decision, known, relayArchivePart, ct), token);
+                    ApplyAsync(local, verified, packet.Authorization, decision, known, relayArchivePart, ct), token);
                 break;
             case ComputeExchange.OperationOneofCase.SignedReceipt when request.SignedReceipt.Length is > 0 and <= 2048:
             case ComputeExchange.OperationOneofCase.MaintenanceReceipt when request.MaintenanceReceipt.Length is > 0 and <= 2048:
@@ -193,7 +209,7 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
         return response;
     }
 
-    private async Task<ComputePhysicalOutcome<bool>> ApplyAsync(State local, VerifiedComputeDispatch dispatch,
+    private async Task<ComputePhysicalOutcome<bool>> ApplyAsync(State local, VerifiedComputeDispatch dispatch, SignedComputeDispatch signed,
         ComputeJournalDecision decision, string? known,
         Func<ComputeArchivePartRequest, CancellationToken, Task<ComputeArchivePartReply>>? relayArchivePart,
         CancellationToken token)
@@ -203,6 +219,7 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
         var backend = local.Backend;
         var execute = decision == ComputeJournalDecision.Execute;
         var kind = WorkloadKind.ComputeEnvironment;
+        if (execute) publisher.Remove(id);
         if (claim.Action == InfrastructureActions.Destroy)
         {
             var removed = execute ? await backend.DestroyAttemptAsync(id, id, kind, token)
@@ -243,6 +260,29 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
             try { return await new AppleVirtualizationGuestChannelConnector(apple).OpenGuestChannelAsync(handle, ct); }
             catch (IsolationUnavailableException error) { throw new IOException("The Compute guest channel is unavailable.", error); }
         }
+        if (claim.Action == InfrastructureActions.PublishPort)
+        {
+            var result = new ComputeWorkloadResult(ErrorCode: "publication-unavailable");
+            if (execute && running && gateway != null && dispatch.Workload?.PublishPort == 8080)
+            {
+                try
+                {
+                    result = await publisher.PublishAsync(id, 8080, claim.EnvironmentLeaseExpiresAt, async ct =>
+                    {
+                        if (!await gateway.CheckAsync(signed, ct)) throw new IOException("Publication authority unavailable.");
+                        var current = await backend.ObserveCreationAsync(id, id, kind, ct);
+                        if (current?.ProviderInstanceId != handle.ProviderInstanceId ||
+                            (await backend.InspectAsync(handle, ct))?.State != IsolationWorkloadState.Running)
+                            throw new IOException("The original review VM is unavailable.");
+                        return await Connect(ct);
+                    }, token);
+                }
+                catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or JsonException ||
+                    error is OperationCanceledException && !token.IsCancellationRequested)
+                { result = new(ErrorCode: "publication-unavailable"); }
+            }
+            return new(true, handle.ProviderInstanceId, new(running ? ComputeLifecycleState.Ready : ComputeLifecycleState.Failed, Workload: result));
+        }
         if (claim.Action == InfrastructureActions.Execute)
         {
             ComputeWorkloadResult output;
@@ -252,6 +292,9 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                 (archiveWork.BuildArchive is not null || archiveWork.EvidenceArchive is not null))
                 output = await ExecuteArchiveAsync(archiveWork, relayArchivePart,
                     (command, ct) => ComputeGuestCommandClient.ExecuteAsync(Connect, command, "linux", ct), token);
+            else if (dispatch.Workload is { Command: { } install, NodeDependencies: { } dependencies } && gateway != null)
+                output = await ComputeNodeDependencyInstaller.ExecuteAsync(dependencies, install, claim.OperationId,
+                    Connect, ct => gateway.CheckAsync(signed, ct), token);
             else if (dispatch.Workload is { Command: { } command, NodeDependencies: null })
                 output = new(Command: await RunCommandAsync(command, token));
             else if (dispatch.Workload?.BrowserTest is { } test)

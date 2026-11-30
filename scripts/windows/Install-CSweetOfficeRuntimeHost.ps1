@@ -868,10 +868,10 @@ $config = @{
     }
 }
 if ($null -ne $ComputePolicy -and $ComputePolicy.Enabled -eq $true) {
-    if ($ComputePolicy.Enabled -isnot [bool] -or [guid]$ComputePolicy.OrganizationId -eq [guid]::Empty -or
+    if ($ComputePolicy.Enabled -isnot [bool] -or
         [int]$ComputePolicy.MaximumEnvironments -lt 1 -or [int]$ComputePolicy.CpuCount -lt 2 -or
         [int]$ComputePolicy.MemoryMiB -lt 2048 -or [int]$ComputePolicy.DiskMiB -lt 20480 -or
-        -not $manifest.PSObject.Properties['computeImageDigest']) { throw 'Compute requires an installed signed image, a business, and explicit capacity.' }
+        -not $manifest.PSObject.Properties['computeImageDigest']) { throw 'Compute requires an installed signed image and explicit capacity.' }
     $disk = Resolve-SafeChildPath $versionRoot 'images/csweet-compute-guest.vhdx'
     if (-not [IO.File]::Exists("$disk.sig") -or (Get-FileHash -LiteralPath $disk).Hash -ine $manifest.computeImageDigest.Substring(7)) {
         throw 'The signed Office compute image is missing or differs from the release manifest.'
@@ -1116,6 +1116,10 @@ if ([String]::IsNullOrWhiteSpace($maintenancePin) -and (Test-Path -LiteralPath $
     if ([string]$previousMaintenance.ControlPlaneUrl -eq $maintenanceOrigin) {
         $maintenancePin = [string]$previousMaintenance.CertificateSha256
     }
+}
+if ($maintenanceOrigin) {
+    @{ Origin = $maintenanceOrigin; CertificateSha256 = $maintenancePin } | ConvertTo-Json |
+        Set-Content -LiteralPath (Join-Path $authorizationDataRoot 'compute-gateway.json') -Encoding utf8
 }
 @{ ControlPlaneUrl = $maintenanceOrigin; CertificateSha256 = $maintenancePin;
    StateDirectory = $nodeDataRoot; ConfiguratorPath = $maintenanceExe } | ConvertTo-Json |

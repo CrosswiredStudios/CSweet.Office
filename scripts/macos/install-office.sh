@@ -171,6 +171,13 @@ chmod 0640 "$office_data_root"/runtime-host.key
 set -- --initialize-headquarters-assignment-trust "$control_plane" "$office_data_root/authorization/headquarters-trust.json"
 if [ -n "$gateway_sha256" ]; then set -- "$@" "$gateway_sha256"; fi
 "$office_install_root"/CSweet.Office.Node "$@"
+gateway_policy=$(mktemp "$office_data_root/authorization/.compute-gateway.XXXXXXXX")
+plutil -create xml1 "$gateway_policy"
+plutil -insert Origin -string "$control_plane" "$gateway_policy"
+plutil -insert CertificateSha256 -string "$gateway_sha256" "$gateway_policy"
+plutil -convert json "$gateway_policy"
+chmod 0600 "$gateway_policy"
+mv -f "$gateway_policy" "$office_data_root/authorization/compute-gateway.json"
 chown root:wheel "$office_data_root"/authorization/headquarters-trust.json
 chmod 0600 "$office_data_root"/authorization/headquarters-trust.json
 printf '%s' "$token" > "$office_data_root"/node/enrollment.secret

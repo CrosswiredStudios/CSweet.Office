@@ -48,7 +48,13 @@ evidence before completing export. Chromium runs inside the compute VM.
 Verified 2026-11-28. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs) and
 [OfficeWorker](../../src/CSweet.Office.Node/OfficeWorker.Compute.cs).
 
-## Reassigning Windows workspace compute
+## Shared Office compute
+
+Office 0.20 advertises one machine-wide workspace budget. Each environment records its business from the signed Headquarters dispatch. On the first start after an upgrade, RuntimeHost preserves existing reservations and their original business. The old business ID in an installed policy identifies the previous journal during that upgrade. Verified: 2026-11-29. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs).
+
+For a published review, RuntimeHost probes the guest application and binds a loopback listener on the Office machine. It checks the current Headquarters grant when a viewer connects. For a Node build, the managed installer retrieves dependencies identified by the lockfile and passes verified package bytes into the guest. These operations require a configured HTTPS gateway and a certified Docker application image. Verified 2026-11-29. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs) and [OfficeComputeAccess](../../src/CSweet.Office.RuntimeHost/OfficeComputeAccess.cs).
+
+## Reassigning legacy Windows workspace compute
 
 Windows Office 0.19.2 can accept a machine-bound reassignment during authenticated
 maintenance. Headquarters authorizes the destination business and verifies the
