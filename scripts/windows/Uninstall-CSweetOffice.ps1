@@ -4,7 +4,8 @@ param(
     [string] $ProgressPath,
     [guid] $ProgressJobId = [guid]::Empty,
     [string] $ProgressWorkflow = 'office-removal',
-    [switch] $Elevated
+    [switch] $Elevated,
+    [switch] $KeepOfficePayload
 )
 
 Set-StrictMode -Version Latest
@@ -17,6 +18,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     $arguments = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
         ('"' + $PSCommandPath + '"'), '-Elevated')
     if ($Force) { $arguments += '-Force' }
+    if ($KeepOfficePayload) { $arguments += '-KeepOfficePayload' }
     if (-not [String]::IsNullOrWhiteSpace($ProgressPath)) {
         $arguments += @('-ProgressPath', ('"' + $ProgressPath + '"'))
     }
@@ -141,8 +143,19 @@ function Remove-OfficeHyperVResources([string] $DataRoot) {
         }
 }
 
-function Remove-InstalledDirectory([string] $Path) {
+function Remove-InstalledDirectory([string] $Path, [string] $PreserveFile) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
+    if ($PreserveFile -and (Test-PathWithinRoot $PreserveFile $Path)) {
+        Assert-CSweetOfficePath $PreserveFile
+        if (Test-Path -LiteralPath $PreserveFile -PathType Leaf) {
+            if ($Path -ine $PreserveFile) {
+                foreach ($entry in Get-ChildItem -LiteralPath $Path -Force) {
+                    Remove-InstalledDirectory $entry.FullName $PreserveFile
+                }
+            }
+            return
+        }
+    }
     for ($attempt = 1; $attempt -le 10; $attempt++) {
         try {
             Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
@@ -215,7 +228,10 @@ Write-OfficeRemovalProgress -PhaseKey 'remove-office-data' -PhaseDisplayName 'Re
     -Message 'Windows is deleting Office identities, caches, runtime data, and installed files.' `
     -PercentComplete 80 -EstimatedRemainingMinimumSeconds 2 -EstimatedRemainingMaximumSeconds 60
 foreach ($path in @($programFilesRoot, $runtimeDataRoot, $legacyProgramFilesRoot, $legacyNodeRoot) | Select-Object -Unique) {
-    Remove-InstalledDirectory $path
+    $archive = if ($KeepOfficePayload -and $path -eq $runtimeDataRoot) {
+        Join-Path $runtimeDataRoot 'setup\release-cache\windows-x64\package.zip'
+    }
+    Remove-InstalledDirectory $path $archive
 }
 
 Write-OfficeRemovalProgress -PhaseKey 'office-removed-locally' -PhaseDisplayName 'Office removal complete' `

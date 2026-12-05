@@ -27,12 +27,17 @@ Verified: 2026-11-28. [Test MSI](../../scripts/release/windows-test/WindowsTestS
 ### The uninstall script
 
 ```
-.\Uninstall-CSweetOffice.ps1 [-Force] [-ProgressPath <path>] [-ProgressJobId <guid>] [-ProgressWorkflow <label>]
+.\Uninstall-CSweetOffice.ps1 [-Force] [-KeepOfficePayload] [-ProgressPath <path>] [-ProgressJobId <guid>] [-ProgressWorkflow <label>]
 ```
 
 The script self-elevates with `runas` and re-enters itself with `-Elevated`. It detects an installation from any
 of these: one of the five service names it knows, `%ProgramFiles%\CSweet\Office`, `%ProgramData%\CSweet\Office`,
 or the legacy `SatelliteOffice` roots.
+
+The Headquarters development reset passes `-KeepOfficePayload` when removing an Office
+on a registered alternate drive. The uninstaller keeps the downloaded bundle at
+`setup\release-cache\windows-x64\package.zip` beneath that data root and removes the
+remaining Office files. Verified: 2026-12-04. [Windows uninstaller](../../scripts/windows/Uninstall-CSweetOffice.ps1)
 
 | Gate | Behaviour |
 |---|---|
