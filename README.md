@@ -117,7 +117,7 @@ To open the desktop page directly from this checkout, run the following command 
 dotnet run --project src/CSweet.Office.Node -- --open-office
 ```
 
-The independent build restores [CSweet.Office.Contracts 0.15.0 from NuGet](https://www.nuget.org/packages/CSweet.Office.Contracts/0.15.0). Headquarters and Office start independently.
+The independent build restores [CSweet.Office.Contracts 0.15.1 from NuGet](https://www.nuget.org/packages/CSweet.Office.Contracts/0.15.1). Headquarters and Office start independently.
 
 ### macOS installation and development
 
