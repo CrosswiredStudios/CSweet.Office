@@ -28,7 +28,7 @@ internal sealed class OfficeComputeAccess : IDisposable
                 DateTime.UtcNow >= cert.NotBefore.ToUniversalTime() && DateTime.UtcNow <= cert.NotAfter.ToUniversalTime() &&
                 CryptographicOperations.FixedTimeEquals(pin, SHA256.HashData(cert.RawData));
         }
-        client = new(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        client = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
     }
 
     public async Task<bool> CheckAsync(SignedComputeDispatch dispatch, CancellationToken token)
@@ -37,11 +37,38 @@ internal sealed class OfficeComputeAccess : IDisposable
         {
             using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(dispatch, ComputeProtocol.Json));
             content.Headers.ContentType = new("application/json");
-            using var response = await client.PostAsync(endpoint, content, token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var response = await client.PostAsync(endpoint, content, timeout.Token);
             return response.StatusCode == HttpStatusCode.NoContent;
         }
         catch (HttpRequestException) { return false; }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    internal Task<byte[]> FetchAsync(SignedComputeDispatch dispatch, ComputeNodeDependencies pins,
+        Uri uri, CancellationToken token) =>
+        ReadPackageAsync(client, endpoint, dispatch, pins.Packages.Single(p => p.Url == uri.AbsoluteUri), token);
+
+    internal static async Task<byte[]> ReadPackageAsync(HttpClient http, Uri gateway, SignedComputeDispatch dispatch,
+        ComputeNodePackage pin, CancellationToken token)
+    {
+        const int maximum = ComputeNodeDependencies.MaximumPackageBytes;
+        var key = ComputeNodeDependencies.FileName(pin)[..^4];
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(gateway, "/api/offices/compute/packages/" + key));
+        request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(dispatch, ComputeProtocol.Json));
+        request.Content.Headers.ContentType = new("application/json");
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            throw new UnauthorizedAccessException();
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength is not (> 0 and <= maximum))
+            throw new InvalidDataException("dependency-response-invalid");
+        await response.Content.LoadIntoBufferAsync(maximum, token);
+        var bytes = await response.Content.ReadAsByteArrayAsync(token);
+        if (bytes.Length != response.Content.Headers.ContentLength ||
+            !CryptographicOperations.FixedTimeEquals(SHA512.HashData(bytes), Convert.FromBase64String(pin.Integrity[7..])))
+            throw new InvalidDataException("dependency-integrity-failed");
+        return bytes;
     }
 
     public void Dispose() => client.Dispose();

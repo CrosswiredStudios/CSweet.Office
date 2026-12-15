@@ -12,6 +12,7 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <Using Include="Xunit" />
+    <Compile Include="..\..\src\CSweet.Office.RuntimeHost\OfficeComputeAccess.cs" Link="OfficeComputeAccess.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\CSweet.Office.Configurator\CSweet.Office.Configurator.csproj" />
