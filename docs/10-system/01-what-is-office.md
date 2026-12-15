@@ -52,7 +52,7 @@ Verified 2026-11-28. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHos
 
 Office 0.20 advertises one machine-wide workspace budget. Each environment records its business from the signed Headquarters dispatch. On the first start after an upgrade, RuntimeHost preserves existing reservations and their original business. The old business ID in an installed policy identifies the previous journal during that upgrade. Verified: 2026-11-29. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs).
 
-For a published review, RuntimeHost probes the guest application and binds a loopback listener on the Office machine. It checks the current Headquarters grant when a viewer connects. For a Node build, the managed installer retrieves dependencies identified by the lockfile and passes verified package bytes into the guest. These operations require a configured HTTPS gateway and a certified Docker application image. Verified 2026-11-29. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs) and [OfficeComputeAccess](../../src/CSweet.Office.RuntimeHost/OfficeComputeAccess.cs).
+For a published review, RuntimeHost probes the guest application and binds a loopback listener on the Office machine. It checks the current Headquarters grant when a viewer connects. On a Node package cache miss, RuntimeHost sends the signed dispatch and a package key to the configured HTTPS gateway. It checks the returned size and SHA-512 digest before passing bytes into the guest. Deploy a gateway supporting the package route before updating Office. An unavailable gateway stops restore. These operations require a certified Docker application image. Verified 2026-12-15. [OfficeComputePartition](../../src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs) and [OfficeComputeAccess](../../src/CSweet.Office.RuntimeHost/OfficeComputeAccess.cs).
 
 ## Reassigning legacy Windows workspace compute
 
@@ -146,4 +146,4 @@ resuming the transfer. See `src/CSweet.Office.RuntimeHost/OfficeComputePartition
 `scripts/windows/Install-CSweetOfficeRuntimeHost.ps1`,
 `scripts/windows/New-CSweetHyperVTestGuest.ps1`, `scripts/linux/install-office.sh`.
 
-Verified: 2026-09-15.
+Verified: 2026-12-15.
