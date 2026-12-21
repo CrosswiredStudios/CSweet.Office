@@ -9,6 +9,7 @@ public interface IGuestWorkloadSupervisor : IAsyncDisposable
     string? DiagnosticDetail { get; }
     string? ResourceFailureCode => null;
     long PeakMemoryBytes => 0;
+    long ProcessLimitDenials => 0;
     Task StartAsync(IReadOnlyList<string> entrypoint, long maximumLogBytes,
         IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken);
     Task<int> WaitForExitAsync(CancellationToken cancellationToken);
@@ -29,6 +30,16 @@ public sealed class GuestWorkloadSupervisor(GuestServiceOptions options) : IGues
     public string? ResourceFailureCode => _cgroupPath is not null && ReadCounter(Path.Combine(_cgroupPath, "memory.events"), "oom_kill") > 0
         ? "workload-memory-limit-exceeded" : null;
     public long PeakMemoryBytes => _cgroupPath is not null && long.TryParse(File.ReadAllText(Path.Combine(_cgroupPath, "memory.peak")).Trim(), out var bytes) ? bytes : 0;
+    public long ProcessLimitDenials => _cgroupPath is null ? 0 : ReadProcessLimitDenials(_cgroupPath);
+
+    // pids.events counts denied process and thread creation across the workload's lifetime.
+    // Older guests may lack the counter. Never let optional telemetry prevent exit reporting.
+    internal static long ReadProcessLimitDenials(string cgroupPath)
+    {
+        try { return Math.Max(0, ReadCounter(Path.Combine(cgroupPath, "pids.events"), "max")); }
+        catch (IOException) { return 0; }
+        catch (UnauthorizedAccessException) { return 0; }
+    }
     public string? DiagnosticDetail
     {
         get

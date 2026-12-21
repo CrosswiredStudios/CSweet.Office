@@ -1,6 +1,6 @@
 # Coding resource protection
 
-Verified: October 16, 2026. Source: `GuestWorkloadSupervisor.StartAsync`,
+Verified: December 20, 2026. Source: `GuestWorkloadSupervisor.StartAsync`,
 `PrepareWorkloadCgroup`, `WorkloadMemoryBudget`, `GuestBrokerSession.ObserveExitAsync`,
 `ProviderCertificationEvidence.RequiredInternetChecks` and
 `WindowsSmokeTest.Program.RunInternetSmokeAsync`.
@@ -12,6 +12,15 @@ The workload receives at most 75% of authorized/physical memory, reserving at le
 256 MiB for guest supervision. It cannot modify cgroup controllers. Whole-group OOM
 termination retains a typed exit and kernel peak measurement through the live broker.
 Coordination guests without the new start fields keep their previous launch behavior.
+
+In Office 0.20.7, `GuestWorkloadSupervisor.ReadProcessLimitDenials` reads the `max`
+counter in the workload's `pids.events`. Linux counts threads and processes together.
+`GuestBrokerSession.ObserveExitAsync` includes `processLimitDenials` in the exit detail.
+On a nonzero exit with one or more denials, `GuestBrokerSession.ExitReason` reports
+`workload-process-limit-observed` unless a confirmed memory kill takes precedence.
+This is an observation across the life of the workload. It cannot identify the operation
+that failed. An absent or unreadable counter gives no positive evidence. A successful
+exit stays successful. The new observation requires a rebuilt, certified guest image.
 
 The image service delegates memory/pids controllers. These guest source changes require
 an image rebuild. Certification suite v16 adds a separate memory-pressure VM, using a
@@ -34,4 +43,4 @@ certify the resource-protection guarantee. Source tests do not replace real VM c
 `src/CSweet.Office.GuestProbe/Program.cs`,
 `build/{windows-hyperv,linux-firecracker}/provision-guest.sh`.
 
-Verified: 2026-10-16. Real v16 VM certification has not been run for this source change.
+Verified: 2026-12-20. Source and unit tests only. A new guest image has not been certified for this change.
