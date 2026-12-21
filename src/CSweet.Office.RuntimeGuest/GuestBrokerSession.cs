@@ -211,16 +211,20 @@ public sealed class GuestBrokerSession(
         _ => throw new UnauthorizedAccessException("The local broker endpoint is not available to this workload.")
     };
 
+    internal static string ExitReason(int code, string? resourceFailure, long processLimitDenials) =>
+        resourceFailure ?? (code != 0 && processLimitDenials > 0 ? "workload-process-limit-observed" : "process-exited");
+
     private async Task ObserveExitAsync(Stream output, CancellationToken cancellationToken)
     {
         try
         {
             var code = await workload.WaitForExitAsync(cancellationToken);
+            var processLimitDenials = workload.ProcessLimitDenials;
             await SendExitAsync(
                 output,
                 code,
-                workload.ResourceFailureCode ?? "process-exited",
-                System.Text.Json.JsonSerializer.Serialize(new { peakMemoryBytes = workload.PeakMemoryBytes,
+                ExitReason(code, workload.ResourceFailureCode, processLimitDenials),
+                System.Text.Json.JsonSerializer.Serialize(new { peakMemoryBytes = workload.PeakMemoryBytes, processLimitDenials,
                     log = string.IsNullOrWhiteSpace(workload.DiagnosticDetail) ? null : SanitizeDetail(workload.DiagnosticDetail) }),
                 cancellationToken);
         }
