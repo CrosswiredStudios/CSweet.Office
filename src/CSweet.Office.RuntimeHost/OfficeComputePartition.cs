@@ -300,8 +300,8 @@ internal sealed class OfficeComputePartition(OfficeComputeOptions policy, Platfo
                     return reply.Accepted && reply.Offset == bytes;
                 }, clock);
                 output = await ComputeNodeDependencyInstaller.ExecuteWithProgressAsync(dependencies, install, claim.OperationId,
-                    Connect, async ct => await reporter.FlushAsync(ct) && await gateway.CheckAsync(signed, ct),
-                    reporter.AdvanceAsync, token, (uri, ct) => gateway.FetchAsync(signed, dependencies, uri, ct));
+                    Connect, ct => gateway.CheckAsync(signed, ct), reporter, token,
+                    (uri, ct) => gateway.FetchAsync(signed, dependencies, uri, ct));
             }
             else if (dispatch.Workload is { Command: { } command, NodeDependencies: null })
                 output = new(Command: await RunCommandAsync(command, token));

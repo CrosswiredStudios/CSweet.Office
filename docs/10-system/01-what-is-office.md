@@ -127,11 +127,17 @@ automatic fallback and must never use production credentials or sensitive data. 
 
 ## Managed npm restores
 
-RuntimeHost reports the cumulative number of verified tarball bytes through the enrolled Office node.
-An increase resets the seven-minute inactivity timer and lets Headquarters renew the current dispatch
-within its original authorization. A retry verifies the bytes already present in the workspace before
-resuming the transfer. See `src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs` and
-`src/CSweet.Office.Node/OfficeWorker.Compute.cs`. Verified: 2026-11-30.
+`OfficeComputePartition` passes the progress reporter and signed gateway fetch to
+the same installer. The permission callback calls `OfficeComputeAccess.CheckAsync`
+independently of the progress reporter. `OfficeWorker.ExchangeComputeArchiveAsync`
+relays verified offsets through the enrolled node. See SEC-INV-07 and SEC-INV-08.
+
+> **Out of repo:** Compute 0.9.0 selects the binary proxy for managed restores
+with the canonical tool recheck. It checks permission for every block up to
+512 KiB, reports the first advance, batches later advances for three seconds
+and requires a final acknowledgement before installation. The call site is
+`src/CSweet.Office.RuntimeHost/OfficeComputePartition.cs`. The package versions
+are in `Directory.Packages.props`. Verified: 2026-12-24.
 
 ## Next
 
@@ -141,9 +147,10 @@ resuming the transfer. See `src/CSweet.Office.RuntimeHost/OfficeComputePartition
 ## Sources
 
 `README.md`, `AGENTS.md`, `CSweet.Office.slnx`, `CSweet.Office.Independent.slnx`,
-`src/CSweet.Office.Node/Program.cs`, `src/CSweet.Office.RuntimeHost/Program.cs`,
+`src/CSweet.Office.Node/{Program,OfficeWorker.Compute}.cs`,
+`src/CSweet.Office.RuntimeHost/{Program,OfficeComputePartition,OfficeComputeAccess}.cs`,
 `src/CSweet.Office.WindowsSmokeTest/CertificationBrokerHost.cs`,
 `scripts/windows/Install-CSweetOfficeRuntimeHost.ps1`,
 `scripts/windows/New-CSweetHyperVTestGuest.ps1`, `scripts/linux/install-office.sh`.
 
-Verified: 2026-12-15.
+Verified: 2026-12-24.
